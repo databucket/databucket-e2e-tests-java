@@ -75,16 +75,19 @@ class ReservationTest {
     }
 
     @Test
-    @DisplayName("says how many free rows are left, unless count=false")
+    @DisplayName("says how many free rows are left only with count=true")
     void available(TestProject project) {
         seed(project, 5);
 
-        Reservation<Account> counted = accounts.reserve(Search.all().limit(2));
+        Reservation<Account> counted = accounts.reserve(Search.all().limit(2).count(true));
+        Reservation<Account> byDefault = accounts.reserve(Search.all().limit(1));
         Reservation<Account> notCounted = accounts.reserve(Search.all().limit(1).count(false));
 
         verifyAll(v -> v
                 .that("counted: reserved", counted.reserved(), 2)
                 .that("counted: available", counted.available(), 3)
+                .that("by default: reserved", byDefault.reserved(), 1)
+                .check("by default: available null", () -> assertThat(byDefault.available()).isNull())
                 .that("not counted: reserved", notCounted.reserved(), 1)
                 .check("not counted: available null", () -> assertThat(notCounted.available()).isNull()));
     }
@@ -93,7 +96,7 @@ class ReservationTest {
     void reserves_only_the_rows_matching_the_rules(TestProject project) {
         seed(project, 6, i -> new Account("user-" + i, i % 2 == 1 ? "free" : "premium"));
 
-        Reservation<Account> reservation = accounts.reserve(Search.where(rule("$.plan", "==", "premium")).limit(10));
+        Reservation<Account> reservation = accounts.reserve(Search.where(rule("$.plan", "==", "premium")).limit(10).count(true));
 
         verifyAll(v -> v
                 .that("reserved", reservation.reserved(), 3)
@@ -107,7 +110,7 @@ class ReservationTest {
         seed(project, 1);
         accounts.reserve(Search.all().limit(1));
 
-        Reservation<Account> reservation = accounts.reserve(Search.all().limit(1));
+        Reservation<Account> reservation = accounts.reserve(Search.all().limit(1).count(true));
 
         verifyAll(v -> v
                 .that("reserved", reservation.reserved(), 0)
@@ -212,7 +215,7 @@ class ReservationTest {
         asAdmin.insertAll(new Account("a", null), new Account("b", null), new Account("c", null));
         BucketApi<Account> asMember = project.as(MEMBER).bucket("vault", Account.class);
 
-        Reservation<Account> reserved = asMember.reserve(Search.all().limit(1));
+        Reservation<Account> reserved = asMember.reserve(Search.all().limit(1).count(true));
 
         // free rows are counted for everyone, as anyone may reserve them
         verify("available", reserved.available(), 2);

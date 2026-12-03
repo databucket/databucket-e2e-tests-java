@@ -47,7 +47,7 @@ class PagingSortingTest {
     @Test
     @DisplayName("pages through the rows by id, with the total and the number of pages")
     void pages(TestProject project) {
-        DataPage<Item> first = items.find(Search.all().limit(2).page(1));
+        DataPage<Item> first = items.find(Search.all().limit(2).page(1).count(true));
         DataPage<Item> second = items.find(Search.all().limit(2).page(2));
         DataPage<Item> last = items.find(Search.all().limit(2).page(3));
 
@@ -62,14 +62,14 @@ class PagingSortingTest {
     }
 
     @Test
-    @DisplayName("without a limit returns one row, and a page after the last is empty")
+    @DisplayName("without a limit returns one row, not counted, and a page after the last is empty")
     void defaults(TestProject project) {
         DataPage<Item> one = items.find(Search.all());
         DataPage<Item> beyond = items.find(Search.all().limit(2).page(9));
 
         verifyAll(v -> v
                 .that("one: rows: size", one.rows().size(), 1)
-                .that("one: total", one.total(), 5)
+                .check("one: total: null (not counted by default)", () -> assertThat(one.total()).isNull())
                 .that("beyond: rows: size", beyond.rows().size(), 0));
     }
 
