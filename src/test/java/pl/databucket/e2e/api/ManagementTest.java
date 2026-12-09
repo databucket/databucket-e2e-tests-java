@@ -15,6 +15,10 @@ import pl.databucket.e2e.model.ManagedProject;
 import pl.databucket.e2e.model.ManagedUser;
 import pl.databucket.e2e.model.SignIn;
 import pl.databucket.e2e.model.Tag;
+import pl.databucket.e2e.model.Bucket;
+import pl.databucket.e2e.model.Task;
+import pl.databucket.e2e.model.TaskConfig;
+import pl.databucket.e2e.support.DatabucketIcons;
 import pl.databucket.e2e.support.Api;
 import pl.databucket.e2e.support.ApiResponse;
 import pl.databucket.e2e.support.Area;
@@ -40,7 +44,7 @@ import static pl.databucket.e2e.support.Verify.check;
 import static pl.databucket.e2e.support.Verify.verify;
 import static pl.databucket.e2e.support.Verify.verifyAll;
 
-/** The management of all projects and users (SUPER). Projects made here are removed, users disabled. */
+/** The management of all projects and users (SUPER). Projects made here are removed, users disabled or deleted. */
 @ApiSuite
 @Area(Area.MANAGEMENT)
 @DisplayName("Management")
@@ -73,7 +77,7 @@ class ManagementTest {
         }
     }
 
-    /** Users made by the test: disabled at the end (users can't be removed). */
+    /** Users made by the test: disabled at the end, unless the test deleted them. */
     private static final class TempUsers implements AutoCloseable {
         private final Management management;
         private final List<ManagedUser> users = new ArrayList<>();
@@ -98,6 +102,14 @@ class ManagementTest {
             verify("status", new Api(username).withToken(first.token()).settings()
                     .changePassword(username, "tmp-" + password, password).status(), 200);
             return user;
+        }
+
+        /** Deletes the user (soft delete, 3.29.0), which then isn't disabled at the end. */
+        ApiResponse delete(ManagedUser user) {
+            ApiResponse response = management.users().tryDelete(user.id);
+            if (response.status() == 204)
+                users.remove(user);
+            return response;
         }
 
         @Override
@@ -308,6 +320,127 @@ class ManagementTest {
             }
         }
 
+    }
+
+    /** Deleting a user (3.29.0): a soft delete, the name stays taken because the history and the audit hold it. */
+    @Nested
+    @DisplayName("Deleting users")
+    class DeletingUsers {
+
+        @Test
+        void a_deleted_user_can_not_sign_in_nor_use_a_token_and_is_not_listed(TestProject project) {
+            Management management = project.management();
+            try (TempUsers users = new TempUsers(management)) {
+                String name = unique("e2e-d-");
+                ManagedUser user = users.usable(name, Role.ROBOT, Set.of((int) project.id()), Env.TEST_PASSWORD);
+                String token = signIn(name, Env.TEST_PASSWORD, (int) project.id()).as(AuthResponse.class).token();
+
+                verify("delete: status", users.delete(user).status(), 204);
+
+                verifyAll(v -> v
+                        .that("sign in: status", signIn(name, Env.TEST_PASSWORD, (int) project.id()).status(), 401)
+                        .that("old token: status", new Api(name).withToken(token).settings().buckets().tryList().status(), 401)
+                        .check("users: without the deleted one", () -> assertThat(management.users().list())
+                                .extracting(u -> u.username).doesNotContain(name)));
+            }
+        }
+
+        @Test
+        void the_name_of_a_deleted_user_stays_taken_and_the_email_is_free(TestProject project) {
+            Management management = project.management();
+            try (TempUsers users = new TempUsers(management)) {
+                String name = unique("e2e-d-");
+                ManagedUser user = users.create(new ManagedUser().username(name).email(name + "@example.com").enabled(true)
+                        .rolesIds(Set.of((short) Role.MEMBER.id)));
+                verify("delete: status", users.delete(user).status(), 204);
+
+                verify("same name: status", management.users().tryCreate(new ManagedUser().username(name).enabled(true)
+                        .rolesIds(Set.of((short) Role.MEMBER.id))).status(), 406);
+                ManagedUser sameEmail = users.create(new ManagedUser().username(name + "-2").email(name + "@example.com")
+                        .enabled(true).rolesIds(Set.of((short) Role.MEMBER.id)));
+                verify("same email: email", sameEmail.email, name + "@example.com");
+            }
+        }
+
+        @Test
+        void a_deleted_user_can_not_be_changed_reset_or_deleted_again(TestProject project) {
+            Management management = project.management();
+            try (TempUsers users = new TempUsers(management)) {
+                String name = unique("e2e-d-");
+                ManagedUser user = users.create(new ManagedUser().username(name).enabled(true).rolesIds(Set.of((short) Role.MEMBER.id)));
+                verify("delete: status", users.delete(user).status(), 204);
+
+                verifyAll(v -> v
+                        .that("change: status", management.users().tryUpdate(new ManagedUser().username(name).enabled(true)
+                                .rolesIds(Set.of((short) Role.MEMBER.id))).status(), 400)
+                        .that("reset password: status", management.resetPassword(name, Env.TEST_PASSWORD).status(), 406)
+                        .that("delete again: status", management.users().tryDelete(user.id).status(), 400));
+            }
+        }
+
+        @Test
+        void nobody_deletes_their_own_account(TestProject project) {
+            Management management = project.management();
+            ManagedUser self = management.users().list().stream().filter(u -> u.username.equals(Env.SUPER_USER)).findFirst().orElseThrow();
+
+            ApiResponse response = management.users().tryDelete(self.id);
+
+            verifyAll(v -> v
+                    .that("status", response.status(), 400)
+                    .that("message", response.<String>path("message"), "You can't delete your own account."));
+        }
+
+        @Test
+        void a_deleted_user_leaves_the_projects_and_the_buckets(TestProject project) {
+            Management management = project.management();
+            try (TempUsers users = new TempUsers(management)) {
+                String name = unique("e2e-d-");
+                ManagedUser user = users.create(new ManagedUser().username(name).enabled(true)
+                        .rolesIds(Set.of((short) Role.MEMBER.id)).projectsIds(Set.of((int) project.id())));
+                long bucketId = project.quietly(ADMIN).post("/api/buckets", call().body(Map.of(
+                        "name", "private", "icon", DatabucketIcons.outlinedJson(), "history", false,
+                        "usersIds", List.of(user.id))).expect(201)).<Number>path("id").longValue();
+
+                verify("delete: status", users.delete(user).status(), 204);
+
+                Bucket bucket = project.as(ADMIN).settings().buckets().list().stream().filter(b -> b.id == bucketId)
+                        .findFirst().orElseThrow();
+                ManagedProject self = management.projects().list().stream().filter(p -> p.id == project.id())
+                        .findFirst().orElseThrow();
+                verifyAll(v -> v
+                        .check("bucket users: without the deleted one", () -> assertThat(bucket.usersIds == null ? Set.of() : bucket.usersIds)
+                                .doesNotContain(user.id))
+                        .check("project users: without the deleted one", () -> assertThat(self.usersIds == null ? Set.of() : self.usersIds)
+                                .doesNotContain(user.id)));
+            }
+        }
+
+        @Test
+        void a_user_that_a_job_runs_as_is_deleted_only_after_the_job(TestProject project) {
+            Management management = project.management();
+            try (TempUsers users = new TempUsers(management)) {
+                String name = unique("e2e-d-");
+                ManagedUser admin = users.usable(name, Role.ADMIN, Set.of((int) project.id()), Env.TEST_PASSWORD);
+                Api asAdmin = new Api(name).withToken(signIn(name, Env.TEST_PASSWORD, (int) project.id()).as(AuthResponse.class).token());
+                long bucketId = project.createBucket("orders");
+                Task task = asAdmin.settings().tasks().create(new Task().name("mark").bucketsIds(Set.of(bucketId))
+                        .configuration(new TaskConfig().properties(List.of()).actions(Map.of("type", "remove"))));
+                // saved by the new admin, so it runs as them
+                long jobId = asAdmin.post("/api/task-schedules", call().body(Map.of(
+                        "name", "nightly", "taskId", task.id, "bucketId", bucketId, "rules", List.of(List.of("id", "<", 0)),
+                        "timeZone", "UTC", "enabled", false)).expect(201)).<Number>path("id").longValue();
+
+                ApiResponse refused = users.delete(admin);
+
+                verifyAll(v -> v
+                        .that("status", refused.status(), 409)
+                        .check("message: names the job and the project", () -> assertThat(refused.<String>path("message"))
+                                .contains("Job 'nightly' in the project '" + project.name() + "'")));
+
+                project.as(ADMIN).delete("/api/task-schedules/" + jobId, call().expect(204));
+                verify("after the job is deleted: status", users.delete(admin).status(), 204);
+            }
+        }
     }
 
     @Nested
