@@ -81,6 +81,11 @@ public final class TestProject implements AutoCloseable {
         return new Management(superApi.loud());
     }
 
+    /** The token of the SUPER user that made this project (e.g. to open the management pages). */
+    public String superToken() {
+        return superApi.token();
+    }
+
     public long id() {
         return id;
     }
