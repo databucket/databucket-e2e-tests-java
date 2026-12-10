@@ -31,6 +31,8 @@ final class CallTitle {
         String path = pathAndQuery.split("\\?", 2)[0];
         String query = pathAndQuery.contains("?") ? pathAndQuery.split("\\?", 2)[1] : "";
         String title = title(method, path, body);
+        if (query.contains("background=true"))
+            return title + " (background)";
         return query.contains("preview=true") ? title + " (preview)" : title;
     }
 
@@ -134,6 +136,10 @@ final class CallTitle {
     private static String manage(String method, String what, String id, String rest) {
         String item = what.equals("projects") ? "project" : "user";
         if (id == null && "/datasets".equals(rest)) return "Get the datasets";
+        if (rest != null && id != null && rest.startsWith("/datasets/"))
+            return "Import dataset " + rest.substring("/datasets/".length()) + " into project " + id;
+        if (rest != null && id != null && rest.startsWith("/dataset-imports/"))
+            return "Get dataset import " + rest.substring("/dataset-imports/".length()) + " of project " + id;
         if (rest != null && id != null)
             return switch (rest) {
                 case "/clear" -> "Clear project " + id;
