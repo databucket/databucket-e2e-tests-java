@@ -10,6 +10,7 @@ import pl.databucket.e2e.client.Management;
 import pl.databucket.e2e.client.Search;
 import pl.databucket.e2e.model.AuthResponse;
 import pl.databucket.e2e.model.DataClass;
+import pl.databucket.e2e.model.DatasetImport;
 import pl.databucket.e2e.model.DatasetInfo;
 import pl.databucket.e2e.model.ManagedProject;
 import pl.databucket.e2e.model.ManagedUser;
@@ -488,6 +489,71 @@ class ManagementTest {
             JsonNode dataset = management.export((int) project.id());
 
             verify("status", management.importDataset((int) project.id(), dataset).status(), 409);
+        }
+
+        @Test
+        void a_dataset_imported_in_the_background_ends_DONE_with_the_same_content(TestProject project) {
+            project.createBucket("orders");
+            project.quietly(ROBOT).bucket("orders", Login.class).insertAll(new Login("a"), new Login("b"), new Login("c"));
+            Management management = project.management();
+
+            JsonNode dataset = management.export((int) project.id());
+            try (TempProject copy = TempProject.create(management, new ManagedProject().name(unique("e2e-c-")).enabled(true))) {
+                ApiResponse started = management.importDatasetInBackground(copy.id(), dataset);
+                verify("status", started.status(), 202);
+                DatasetImport running = started.as(DatasetImport.class);
+                verifyAll(v -> v
+                        .that("projectId", running.projectId(), copy.id())
+                        .that("state", running.state(), "RUNNING")
+                        .that("startedBy", running.startedBy(), Env.SUPER_USER)
+                        .check("rows: none yet", () -> assertThat(running.rows()).isNull()));
+
+                DatasetImport done = management.waitForImport(copy.id(), running.id());
+                verifyAll(v -> v
+                        .that("state", done.state(), "DONE")
+                        .that("rows", done.rows(), 3)
+                        .check("message: none", () -> assertThat(done.message()).isNull())
+                        .check("finishedAt: set", () -> assertThat(done.finishedAt()).isNotNull()));
+                verify("content", management.content(copy.id()), management.content((int) project.id()));
+            }
+        }
+
+        @Test
+        void the_DEMO_dataset_is_imported_in_the_background_one_import_at_a_time(TestProject project) {
+            Management management = project.management();
+            DatasetInfo demo = management.datasets().stream().filter(d -> d.id().equals("demo")).findFirst().orElseThrow();
+            try (TempProject target = TempProject.create(management, new ManagedProject().name(unique("e2e-d-")).enabled(true))) {
+                ApiResponse started = management.importBuiltIn(target.id(), "demo", true);
+                verify("status", started.status(), 202);
+                DatasetImport running = started.as(DatasetImport.class);
+                verifyAll(v -> v
+                        .that("dataset", running.dataset(), demo.name())
+                        .that("state", running.state(), "RUNNING"));
+
+                // DEMO with its history takes seconds: a second import meanwhile is refused (or, if the first one
+                // is already done, the project is no longer empty) - 409 either way
+                verify("second import: status", management.importBuiltIn(target.id(), "demo", true).status(), 409);
+
+                DatasetImport done = management.waitForImport(target.id(), running.id());
+                verifyAll(v -> v
+                        .that("state", done.state(), "DONE")
+                        .that("rows", done.rows(), demo.rows()));
+                verify("content: data rows", management.content(target.id()).get("Data rows"), demo.rows());
+            }
+        }
+
+        @Test
+        void a_background_import_is_refused_at_once_and_an_unknown_import_is_not_found(TestProject project) {
+            project.createBucket("orders");
+            Management management = project.management();
+            JsonNode dataset = management.export((int) project.id());
+
+            verify("not empty: status", management.importDatasetInBackground((int) project.id(), dataset).status(), 409);
+            ((ObjectNode) dataset).put("format", 99);
+            try (TempProject copy = TempProject.create(management, new ManagedProject().name(unique("e2e-c-")).enabled(true))) {
+                verify("format 99: status", management.importDatasetInBackground(copy.id(), dataset).status(), 400);
+                verify("unknown import: status", management.datasetImport(copy.id(), Long.MAX_VALUE).status(), 404);
+            }
         }
 
         @Test

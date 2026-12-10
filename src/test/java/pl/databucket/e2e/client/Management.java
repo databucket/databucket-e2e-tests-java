@@ -1,6 +1,7 @@
 package pl.databucket.e2e.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import pl.databucket.e2e.model.DatasetImport;
 import pl.databucket.e2e.model.DatasetInfo;
 import pl.databucket.e2e.model.ManagedProject;
 import pl.databucket.e2e.model.ManagedUser;
@@ -57,6 +58,38 @@ public final class Management {
     /** Imports a dataset file into an empty project; the answer has the number of rows. */
     public ApiResponse importDataset(int projectId, Object dataset) {
         return api.post("/api/manage/projects/" + projectId + "/dataset", call().body(dataset));
+    }
+
+    /** Starts the import of a dataset file in the background (3.29.2): 202 with the import, see {@link #waitForImport}. */
+    public ApiResponse importDatasetInBackground(int projectId, Object dataset) {
+        return api.post("/api/manage/projects/" + projectId + "/dataset?background=true", call().body(dataset));
+    }
+
+    /** Imports a built-in dataset (e.g. "demo"), in the background or answering when it's done. */
+    public ApiResponse importBuiltIn(int projectId, String datasetId, boolean background) {
+        return api.post("/api/manage/projects/" + projectId + "/datasets/" + datasetId
+                + (background ? "?background=true" : ""), call());
+    }
+
+    public ApiResponse datasetImport(int projectId, long importId) {
+        return api.get("/api/manage/projects/" + projectId + "/dataset-imports/" + importId);
+    }
+
+    /** Asks for the state of the import every second until it isn't RUNNING (at most two minutes). */
+    public DatasetImport waitForImport(int projectId, long importId) {
+        long until = System.currentTimeMillis() + 120_000;
+        while (true) {
+            DatasetImport state = api.get("/api/manage/projects/" + projectId + "/dataset-imports/" + importId,
+                    call().expect(200)).as(DatasetImport.class);
+            if (!"RUNNING".equals(state.state()) || System.currentTimeMillis() > until)
+                return state;
+            try {
+                Thread.sleep(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return state;
+            }
+        }
     }
 
     public ApiResponse resetPassword(String username, String password) {
