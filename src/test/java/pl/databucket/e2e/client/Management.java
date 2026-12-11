@@ -92,6 +92,11 @@ public final class Management {
         }
     }
 
+    /** Creates the user, or brings back the deleted user of that name with these values (3.29.3). */
+    public ApiResponse createOrRestoreUser(Object user) {
+        return api.post("/api/manage/users?restore=true", call().body(user));
+    }
+
     public ApiResponse resetPassword(String username, String password) {
         return api.post("/api/manage/users/password/reset", call().body(Map.of("username", username, "password", password)));
     }

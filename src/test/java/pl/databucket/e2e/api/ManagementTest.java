@@ -97,12 +97,25 @@ class ManagementTest {
         ManagedUser usable(String username, Role role, Set<Integer> projects, String password) {
             ManagedUser user = create(new ManagedUser().username(username).enabled(true)
                     .rolesIds(Set.of((short) role.id)).projectsIds(projects));
+            setPassword(username, password);
+            return user;
+        }
+
+        /** Sets the password as an admin does (reset), then the user changes the temporary one. */
+        void setPassword(String username, String password) {
             verify("status", management.resetPassword(username, "tmp-" + password).status(), 200);
             AuthResponse first = signIn(username, "tmp-" + password, null).as(AuthResponse.class);
             verify("changePassword", first.changePassword(), true);
             verify("status", new Api(username).withToken(first.token()).settings()
                     .changePassword(username, "tmp-" + password, password).status(), 200);
-            return user;
+        }
+
+        /** Restores a deleted user (3.29.3), which is then disabled at the end again. */
+        ApiResponse restore(ManagedUser user) {
+            ApiResponse response = management.createOrRestoreUser(user);
+            if (response.status() == 201)
+                users.add(response.as(ManagedUser.class));
+            return response;
         }
 
         /** Deletes the user (soft delete, 3.29.0), which then isn't disabled at the end. */
@@ -440,6 +453,118 @@ class ManagementTest {
 
                 project.as(ADMIN).delete("/api/task-schedules/" + jobId, call().expect(204));
                 verify("after the job is deleted: status", users.delete(admin).status(), 204);
+            }
+        }
+    }
+
+    /** Restoring a deleted user (3.29.3): created again under its name with restore=true, the same account comes back. */
+    @Nested
+    @DisplayName("Restoring users")
+    class RestoringUsers {
+
+        @Test
+        void the_name_of_a_deleted_user_is_refused_with_a_hint_to_restore(TestProject project) {
+            Management management = project.management();
+            try (TempUsers users = new TempUsers(management)) {
+                String name = unique("e2e-r-");
+                ManagedUser user = users.create(new ManagedUser().username(name).enabled(true).rolesIds(Set.of((short) Role.MEMBER.id)));
+                verify("delete: status", users.delete(user).status(), 204);
+
+                ApiResponse refused = management.users().tryCreate(new ManagedUser().username(name).enabled(true)
+                        .rolesIds(Set.of((short) Role.MEMBER.id)));
+
+                verifyAll(v -> v
+                        .that("status", refused.status(), 406)
+                        .that("deletedUser", refused.<Boolean>path("deletedUser"), true)
+                        .check("message: says restore", () -> assertThat(refused.<String>path("message"))
+                                .contains("belongs to a deleted user").contains("Restore that user")));
+            }
+        }
+
+        @Test
+        void a_restored_user_is_the_same_account_with_the_entered_values(TestProject project) {
+            Management management = project.management();
+            try (TempUsers users = new TempUsers(management)) {
+                String name = unique("e2e-r-");
+                ManagedUser user = users.create(new ManagedUser().username(name).email(name + "@example.com")
+                        .description("before").enabled(true).rolesIds(Set.of((short) Role.MEMBER.id)));
+                verify("delete: status", users.delete(user).status(), 204);
+
+                ApiResponse restored = users.restore(new ManagedUser().username(name).email(name + "-new@example.com")
+                        .description("back").enabled(true).rolesIds(Set.of((short) Role.ROBOT.id))
+                        .projectsIds(Set.of((int) project.id())));
+
+                verify("status", restored.status(), 201);
+                ManagedUser back = restored.as(ManagedUser.class);
+                ManagedUser listed = management.users().list().stream().filter(u -> u.username.equals(name)).findFirst().orElse(null);
+                verifyAll(v -> v
+                        .that("id: the same", back.id, user.id)
+                        .that("email", back.email, name + "-new@example.com")
+                        .that("description", back.description, "back")
+                        .that("rolesIds", back.rolesIds, Set.of((short) Role.ROBOT.id))
+                        .that("projectsIds", back.projectsIds, Set.of((int) project.id()))
+                        .that("enabled", back.enabled, true)
+                        .check("users: listed again", () -> assertThat(listed).isNotNull()));
+            }
+        }
+
+        @Test
+        void the_tokens_and_the_password_from_before_the_deletion_stay_invalid(TestProject project) {
+            Management management = project.management();
+            try (TempUsers users = new TempUsers(management)) {
+                String name = unique("e2e-r-");
+                ManagedUser user = users.usable(name, Role.ROBOT, Set.of((int) project.id()), Env.TEST_PASSWORD);
+                String oldToken = signIn(name, Env.TEST_PASSWORD, (int) project.id()).as(AuthResponse.class).token();
+                verify("delete: status", users.delete(user).status(), 204);
+
+                verify("restore: status", users.restore(new ManagedUser().username(name).enabled(true)
+                        .rolesIds(Set.of((short) Role.ROBOT.id)).projectsIds(Set.of((int) project.id()))).status(), 201);
+
+                verifyAll(v -> v
+                        .that("old token: status", new Api(name).withToken(oldToken).settings().tags().tryList().status(), 401)
+                        .that("old password: status", signIn(name, Env.TEST_PASSWORD, (int) project.id()).status(), 401));
+
+                // the admin sets a new password, as for a new user
+                users.setPassword(name, Env.TEST_PASSWORD + "-2");
+                String newToken = signIn(name, Env.TEST_PASSWORD + "-2", (int) project.id()).as(AuthResponse.class).token();
+                verify("new token: status", new Api(name).withToken(newToken).settings().tags().tryList().status(), 200);
+            }
+        }
+
+        @Test
+        void a_restore_with_an_email_in_use_is_refused_and_the_user_stays_deleted(TestProject project) {
+            Management management = project.management();
+            try (TempUsers users = new TempUsers(management)) {
+                String name = unique("e2e-r-");
+                ManagedUser user = users.create(new ManagedUser().username(name).enabled(true).rolesIds(Set.of((short) Role.MEMBER.id)));
+                ManagedUser other = users.create(new ManagedUser().username(name + "-o").email(name + "@example.com")
+                        .enabled(true).rolesIds(Set.of((short) Role.MEMBER.id)));
+                verify("delete: status", users.delete(user).status(), 204);
+
+                ApiResponse refused = users.restore(new ManagedUser().username(name).email(other.email).enabled(true)
+                        .rolesIds(Set.of((short) Role.MEMBER.id)));
+
+                verifyAll(v -> v
+                        .that("status", refused.status(), 406)
+                        .check("users: still without the deleted one", () -> assertThat(management.users().list())
+                                .extracting(u -> u.username).doesNotContain(name)));
+            }
+        }
+
+        @Test
+        void restore_creates_a_new_user_when_the_name_is_free_and_refuses_an_active_name(TestProject project) {
+            Management management = project.management();
+            try (TempUsers users = new TempUsers(management)) {
+                String name = unique("e2e-r-");
+                ManagedUser user = new ManagedUser().username(name).enabled(true).rolesIds(Set.of((short) Role.MEMBER.id));
+
+                ApiResponse created = users.restore(user);
+                ApiResponse again = users.restore(user);
+
+                verifyAll(v -> v
+                        .that("free name: status", created.status(), 201)
+                        .that("active name: status", again.status(), 406)
+                        .check("active name: no deletedUser", () -> assertThat(again.<Boolean>path("deletedUser")).isNull()));
             }
         }
     }
