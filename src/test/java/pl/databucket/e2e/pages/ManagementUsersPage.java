@@ -78,6 +78,47 @@ public final class ManagementUsersPage {
         Screenshots.step("Click Delete", () -> deleteButton().click());
     }
 
+    /** The row being added or edited (the one with Save and Cancel). */
+    public Locator editor() {
+        return page.getByRole(AriaRole.ROW).filter(new Locator.FilterOptions()
+                .setHas(page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Save"))));
+    }
+
+    /** Adds a user in the row editor (name and description) and clicks Save; the row stays open if it is refused. */
+    public void add(String username, String description) {
+        Screenshots.step("Add the user " + username, () -> {
+            page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Add").setExact(true)).click();
+            Locator row = editor();
+            row.getByRole(AriaRole.TEXTBOX, new Locator.GetByRoleOptions().setName("Name")).fill(username);
+            row.getByRole(AriaRole.TEXTBOX, new Locator.GetByRoleOptions().setName("Description")).fill(description);
+            Screenshots.screenshot("filled");
+            save();
+        });
+    }
+
+    public void save() {
+        Screenshots.step("Click Save", () ->
+                editor().getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Save")).click());
+    }
+
+    /** The dialog offering to restore a deleted user (3.29.3). */
+    public Locator restoreDialog() {
+        return page.getByRole(AriaRole.DIALOG).filter(new Locator.FilterOptions()
+                .setHas(page.getByRole(AriaRole.HEADING, new Page.GetByRoleOptions().setName("Restore user"))));
+    }
+
+    public void restore() {
+        Screenshots.step("Click Restore", () -> restoreDialog().getByRole(AriaRole.BUTTON,
+                new Locator.GetByRoleOptions().setName("Restore").setExact(true)).click());
+    }
+
+    public void cancelRestore() {
+        Screenshots.step("Click Cancel", () -> {
+            restoreDialog().getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Cancel").setExact(true)).click();
+            assertThat(restoreDialog()).isHidden();
+        });
+    }
+
     public void closeDialog() {
         Screenshots.step("Close the dialog", () -> {
             dialog().getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Close").setExact(true)).click();

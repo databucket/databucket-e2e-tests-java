@@ -33,6 +33,8 @@ final class CallTitle {
         String title = title(method, path, body);
         if (query.contains("background=true"))
             return title + " (background)";
+        if (query.contains("restore=true"))
+            return title + " (restore)";
         return query.contains("preview=true") ? title + " (preview)" : title;
     }
 

@@ -17,7 +17,8 @@ import java.util.Set;
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 import static pl.databucket.e2e.support.Verify.verifyAll;
 
-/** Management > Users: deleting a user (3.29.0) is confirmed by typing the user name. */
+/** Management > Users: deleting a user (3.29.0) is confirmed by typing the user name; a deleted user is restored
+ * from the row editor (3.29.3). */
 @UiSuite
 @Area(Area.MANAGEMENT)
 @DisplayName("Management users")
@@ -66,5 +67,35 @@ class ManagementUsersTest {
         users.closeDialog();
 
         assertThat(users.row(self)).isVisible();
+    }
+
+    @Test
+    void adding_a_deleted_users_name_offers_to_restore_it(TestProject project, Page page) {
+        String name = unique();
+        ManagedUser user = project.management().users().create(new ManagedUser().username(name).enabled(true)
+                .rolesIds(Set.of((short) Role.MEMBER.id)));
+        project.management().users().delete(user.id);
+        ManagementUsersPage users = new ManagementUsersPage(page);
+        users.openAsSuper(project);
+
+        users.add(name, "back again");
+        assertThat(users.restoreDialog().getByText(name)).isVisible();
+        users.cancelRestore();
+        assertThat(users.editor()).isVisible();
+
+        users.save();
+        users.restore();
+
+        users.search(name);
+        ManagedUser restored = project.management().users().list().stream().filter(u -> u.username.equals(name))
+                .findFirst().orElse(null);
+        verifyAll(v -> v
+                .check("the dialog is closed", () -> assertThat(users.restoreDialog()).isHidden())
+                .check("the editor is closed", () -> assertThat(users.editor()).isHidden())
+                .check("the row is shown", () -> assertThat(users.row(name)).isVisible())
+                .check("users: the same account again", () -> org.assertj.core.api.Assertions.assertThat(restored)
+                        .isNotNull().extracting(u -> u.id).isEqualTo(user.id))
+                .check("description", () -> org.assertj.core.api.Assertions.assertThat(restored.description).isEqualTo("back again")));
+        project.management().users().delete(user.id);
     }
 }
