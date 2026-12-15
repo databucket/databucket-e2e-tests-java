@@ -2,6 +2,7 @@ package pl.databucket.e2e.pages;
 
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
+import com.microsoft.playwright.assertions.LocatorAssertions;
 import com.microsoft.playwright.options.AriaRole;
 import com.microsoft.playwright.options.LoadState;
 import pl.databucket.e2e.support.Env;
@@ -40,6 +41,9 @@ public final class ManagementUsersPage {
                     """.formatted(Json.write(session)));
             page.navigate("/management/users");
             assertThat(page.getByRole(AriaRole.HEADING, new Page.GetByRoleOptions().setName("Users"))).isVisible();
+            // the list of the users is there (it takes long with many accounts): the page isn't ready for a new user before
+            assertThat(page.getByRole(AriaRole.ROW, new Page.GetByRoleOptions().setName(Pattern.compile("^\\d+ "))).first())
+                    .isVisible(new LocatorAssertions.IsVisibleOptions().setTimeout(60_000));
             page.waitForLoadState(LoadState.NETWORKIDLE);
         });
     }
@@ -96,9 +100,16 @@ public final class ManagementUsersPage {
         });
     }
 
+    /** Clicks Save of a new user and waits for the server's answer (accepted or refused). */
     public void save() {
-        Screenshots.step("Click Save", () ->
-                editor().getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Save")).click());
+        Screenshots.step("Click Save", () -> waitForPost(() ->
+                editor().getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Save")).click()));
+    }
+
+    // a busy server may answer later than an assertion waits, and what the test reads next depends on the answer
+    private void waitForPost(Runnable click) {
+        page.waitForResponse(response -> response.request().method().equals("POST")
+                && response.url().contains("/api/manage/users"), click);
     }
 
     /** The dialog offering to restore a deleted user (3.29.3). */
@@ -107,9 +118,13 @@ public final class ManagementUsersPage {
                 .setHas(page.getByRole(AriaRole.HEADING, new Page.GetByRoleOptions().setName("Restore user"))));
     }
 
+    /** Clicks Restore and waits until the server has restored the user. */
     public void restore() {
-        Screenshots.step("Click Restore", () -> restoreDialog().getByRole(AriaRole.BUTTON,
-                new Locator.GetByRoleOptions().setName("Restore").setExact(true)).click());
+        Screenshots.step("Click Restore", () -> {
+            waitForPost(() -> restoreDialog().getByRole(AriaRole.BUTTON,
+                    new Locator.GetByRoleOptions().setName("Restore").setExact(true)).click());
+            assertThat(restoreDialog()).isHidden();
+        });
     }
 
     public void cancelRestore() {
