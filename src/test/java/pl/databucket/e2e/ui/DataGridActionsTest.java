@@ -161,7 +161,7 @@ class DataGridActionsTest {
         Locator details = ui.openDetails("Alice");
 
         verifyAll(v -> v
-                .check("the id", () -> assertThat(details.getByRole(com.microsoft.playwright.options.AriaRole.CELL)
+                .check("the id", () -> assertThat(details.locator("td, [role=gridcell]")
                         .first()).hasText(String.valueOf(aliceId)))
                 .check("created by the robot", () -> assertThat(details).containsText(project.user(ROBOT).username()))
                 .check("the properties as JSON: customer", () -> assertThat(details).containsText("\"customer\": \"Alice\""))
