@@ -48,11 +48,11 @@ public final class ManagementUsersPage {
         Screenshots.step("Search \"" + text + "\"", () -> page.getByPlaceholder("Search").fill(text));
     }
 
-    /** The row of the user: its text starts with the id and the name (other cells, e.g. Created by, may hold names too).
+    /** The row of the user: its text starts with the id, Enabled (Yes / No, not in every version) and the name (other cells, e.g. Created by, may hold names too).
      * The name is escaped by hand: Pattern.quote (\Q...\E) doesn't work in the JavaScript regex of Playwright. */
     public Locator row(String username) {
         return page.getByRole(AriaRole.ROW, new Page.GetByRoleOptions()
-                .setName(Pattern.compile("^\\d+ " + username.replaceAll("[\\W]", "\\\\$0") + "(\\s|$)")));
+                .setName(Pattern.compile("^\\d+ (?:(?:Yes|No) )?" + username.replaceAll("[\\W]", "\\\\$0") + "(\\s|$)")));
     }
 
     public Locator dialog() {
