@@ -69,7 +69,9 @@ public final class ManagementUsersPage {
 
     public void openDelete(String username) {
         Screenshots.step("Delete user " + username, () -> {
-            row(username).getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Delete").setExact(true)).click();
+            // the actions of the selected row are in the toolbar of the table
+            row(username).getByRole(AriaRole.GRIDCELL).first().click();
+            page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Delete").setExact(true)).click();
             assertThat(dialog().getByRole(AriaRole.HEADING, new Locator.GetByRoleOptions().setName("Delete user"))).isVisible();
         });
     }
