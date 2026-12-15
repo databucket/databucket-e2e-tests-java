@@ -51,7 +51,7 @@ class BucketDataGridTest {
         verifyAll(v -> v
                 .check("Alice: NEW", () -> assertThat(ui.row("Alice")).containsText("NEW"))
                 .check("Bob: PAID", () -> assertThat(ui.row("Bob")).containsText("PAID"))
-                .check("pagination: 1-3 of 3", () -> assertThat(ui.pagination()).hasText("1-3 of 3")));
+                .check("pagination: 1-3 of 3", () -> assertThat(ui.pagination()).hasText("1–3 of 3")));
     }
 
     @Test
@@ -63,7 +63,7 @@ class BucketDataGridTest {
         ui.search("Bob");
 
         verifyAll(v -> v
-                .check("pagination: 1-1 of 1", () -> assertThat(ui.pagination()).hasText("1-1 of 1"))
+                .check("pagination: 1-1 of 1", () -> assertThat(ui.pagination()).hasText("1–1 of 1"))
                 .check("Bob is shown", () -> assertThat(ui.row("Bob")).isVisible())
                 .check("Alice is hidden", () -> assertThat(ui.row("Alice")).isHidden()));
     }
@@ -78,7 +78,7 @@ class BucketDataGridTest {
 
         verifyAll(v -> v
                 .check("Dave is shown", () -> assertThat(ui.row("Dave")).isVisible())
-                .check("pagination: 1-4 of 4", () -> assertThat(ui.pagination()).hasText("1-4 of 4")));
+                .check("pagination: 1-4 of 4", () -> assertThat(ui.pagination()).hasText("1–4 of 4")));
         Api member = project.as(MEMBER);
         ApiResponse found = member.post("/api/bucket/" + BUCKET + "/get?limit=10", call()
                 .body(obj("logic", obj("==", arr(obj("var", "$.customer"), "Dave"))))

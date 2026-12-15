@@ -37,9 +37,6 @@ import static pl.databucket.e2e.support.Verify.verifyAll;
 class DataGridActionsTest {
 
     private static final String BUCKET = "orders";
-    // the cells of a grid row: checkbox, actions, Id, Reserved, Owner, Customer, Status, Modified at
-    private static final int CUSTOMER = 5;
-
     // inserted in an order other than by name, so that sorting by Customer differs from sorting by id
     @BeforeEach
     void data(TestProject project) {
@@ -88,7 +85,7 @@ class DataGridActionsTest {
 
         verifyAll(v -> v
                 .check("Bob is gone", () -> assertThat(ui.row("Bob")).isHidden())
-                .check("pagination: 1-2 of 2", () -> assertThat(ui.pagination()).hasText("1-2 of 2")));
+                .check("pagination: 1-2 of 2", () -> assertThat(ui.pagination()).hasText("1–2 of 2")));
         verifyAll(v -> v
                 .that("count", orders(project).count(Search.all()), 2)
                 .check("no row of Bob", () -> assertThat(rowOf(project, "Bob")).isNull()));
@@ -131,8 +128,8 @@ class DataGridActionsTest {
         ui.deleteSelected();
 
         verifyAll(v -> v
-                .check("the message says deleted", () -> assertThat(ui.message()).containsText("Deleted"))
-                .check("pagination: 1-1 of 1", () -> assertThat(ui.pagination()).hasText("1-1 of 1"))
+                .check("the message says 2 rows removed", () -> assertThat(ui.message()).containsText("Removed 2 data row(s)"))
+                .check("pagination: 1-1 of 1", () -> assertThat(ui.pagination()).hasText("1–1 of 1"))
                 .check("Carol is shown", () -> assertThat(ui.row("Carol")).isVisible()));
         verify("rows left", orders(project).properties(Search.all()), List.of(Map.of("customer", "Carol", "status", "NEW")));
     }
@@ -184,10 +181,10 @@ class DataGridActionsTest {
     // the customers of the grid once they are the expected ones (the grid reloads), or after 10 s as they are
     private static List<String> customers(ProjectPage ui, Page page, List<String> expected) {
         long until = System.currentTimeMillis() + 10_000;
-        List<String> shown = ui.column(CUSTOMER);
+        List<String> shown = ui.column("Customer");
         while (!shown.equals(expected) && System.currentTimeMillis() < until) {
             page.waitForTimeout(200);
-            shown = ui.column(CUSTOMER);
+            shown = ui.column("Customer");
         }
         return shown;
     }
@@ -207,7 +204,7 @@ class DataGridActionsTest {
         filter.close();
 
         verifyAll(v -> v
-                .check("pagination: 1-1 of 1", () -> assertThat(ui.pagination()).hasText("1-1 of 1"))
+                .check("pagination: 1-1 of 1", () -> assertThat(ui.pagination()).hasText("1–1 of 1"))
                 .check("Bob is shown", () -> assertThat(ui.row("Bob")).isVisible())
                 .check("Alice is hidden", () -> assertThat(ui.row("Alice")).isHidden()));
     }
