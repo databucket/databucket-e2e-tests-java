@@ -26,7 +26,7 @@ public final class JobsPage {
     /** The row of a job by its name. */
     public Locator job(String name) {
         return page.getByRole(AriaRole.ROW).filter(new Locator.FilterOptions().setHasText(name))
-                .filter(new Locator.FilterOptions().setHas(page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Run"))));
+                .filter(new Locator.FilterOptions().setHasNot(page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Save"))));
     }
 
     /** The row being edited (the one with Save and Cancel). */
@@ -63,7 +63,9 @@ public final class JobsPage {
     /** Runs the job (the row action Run) and waits for its message. */
     public void run(String name) {
         Screenshots.step("Run the job " + name, () -> {
-            job(name).getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Run")).click();
+            // the actions of the selected row are next to the title
+            job(name).getByRole(AriaRole.GRIDCELL).first().click();
+            page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Run").setExact(true)).click();
             assertThat(message()).isVisible();
         });
     }
@@ -73,7 +75,9 @@ public final class JobsPage {
         Locator dialog = page.getByRole(AriaRole.DIALOG).filter(new Locator.FilterOptions()
                 .setHasText("Executions of \"" + name + "\""));
         Screenshots.step("Open the executions of " + name, () -> {
-            job(name).getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Executions")).click();
+            // the actions of the selected row are next to the title
+            job(name).getByRole(AriaRole.GRIDCELL).first().click();
+            page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Executions").setExact(true)).click();
             assertThat(dialog).isVisible();
         });
         return dialog;

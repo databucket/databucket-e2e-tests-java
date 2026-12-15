@@ -52,6 +52,17 @@ public final class SettingsPage {
                         new Page.GetByRoleOptions().setName("Save"))));
     }
 
+    /** Clicks an action of the row: of a page they are next to the title, for the row selected with a click; of a list in
+     * a dialog they are in the row. */
+    private void rowAction(String row, String action) {
+        if (page.getByRole(AriaRole.DIALOG).count() > 0) {
+            row(row).getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName(action)).click();
+            return;
+        }
+        row(row).getByRole(AriaRole.GRIDCELL).first().click();
+        page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName(action).setExact(true)).click();
+    }
+
     /** The row being edited (the one with Save and Cancel): of the page, or of the dialog when one is open. */
     public Locator editor() {
         return page.getByRole(AriaRole.ROW).filter(new Locator.FilterOptions()
@@ -80,7 +91,7 @@ public final class SettingsPage {
     /** Starts editing the row containing the text and fills the text fields. */
     public void edit(String row, Map<String, ?> fields) {
         Screenshots.step("Edit " + row + ": " + Json.write(fields), () -> {
-            row(row).getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Edit")).click();
+            rowAction(row, "Edit");
             fill(fields);
         });
     }
@@ -192,7 +203,7 @@ public final class SettingsPage {
     /** Deletes the row containing the text, confirming the question in the row. */
     public void delete(String row) {
         Screenshots.step("Delete " + row, () -> {
-            row(row).getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Delete")).click();
+            rowAction(row, "Delete");
             Locator question = editor();
             assertThat(question).containsText("Are you sure you want to delete this row?");
             Screenshots.screenshot("question");
@@ -208,7 +219,7 @@ public final class SettingsPage {
     public void deleteBucket(String name) {
         Screenshots.step("Delete the bucket " + name, () -> {
             page.waitForLoadState(com.microsoft.playwright.options.LoadState.NETWORKIDLE);
-            row(name).getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Delete")).click();
+            rowAction(name, "Delete");
             Locator question = editor();
             assertThat(question).containsText("Are you sure you want to delete this row?");
             question.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Save")).click();
