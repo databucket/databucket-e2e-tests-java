@@ -96,9 +96,16 @@ public final class ManagementUsersPage {
         });
     }
 
+    /** Clicks Save of a new user and waits for the server's answer (accepted or refused). */
     public void save() {
-        Screenshots.step("Click Save", () ->
-                editor().getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Save")).click());
+        Screenshots.step("Click Save", () -> waitForPost(() ->
+                editor().getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Save")).click()));
+    }
+
+    // a busy server may answer later than an assertion waits, and what the test reads next depends on the answer
+    private void waitForPost(Runnable click) {
+        page.waitForResponse(response -> response.request().method().equals("POST")
+                && response.url().contains("/api/manage/users"), click);
     }
 
     /** The dialog offering to restore a deleted user (3.29.3). */
@@ -107,9 +114,13 @@ public final class ManagementUsersPage {
                 .setHas(page.getByRole(AriaRole.HEADING, new Page.GetByRoleOptions().setName("Restore user"))));
     }
 
+    /** Clicks Restore and waits until the server has restored the user. */
     public void restore() {
-        Screenshots.step("Click Restore", () -> restoreDialog().getByRole(AriaRole.BUTTON,
-                new Locator.GetByRoleOptions().setName("Restore").setExact(true)).click());
+        Screenshots.step("Click Restore", () -> {
+            waitForPost(() -> restoreDialog().getByRole(AriaRole.BUTTON,
+                    new Locator.GetByRoleOptions().setName("Restore").setExact(true)).click());
+            assertThat(restoreDialog()).isHidden();
+        });
     }
 
     public void cancelRestore() {
