@@ -2,6 +2,7 @@ package pl.databucket.e2e.pages;
 
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
+import com.microsoft.playwright.assertions.LocatorAssertions;
 import com.microsoft.playwright.options.AriaRole;
 import com.microsoft.playwright.options.LoadState;
 import pl.databucket.e2e.support.Env;
@@ -40,6 +41,9 @@ public final class ManagementUsersPage {
                     """.formatted(Json.write(session)));
             page.navigate("/management/users");
             assertThat(page.getByRole(AriaRole.HEADING, new Page.GetByRoleOptions().setName("Users"))).isVisible();
+            // the list of the users is there (it takes long with many accounts): the page isn't ready for a new user before
+            assertThat(page.getByRole(AriaRole.ROW, new Page.GetByRoleOptions().setName(Pattern.compile("^\\d+ "))).first())
+                    .isVisible(new LocatorAssertions.IsVisibleOptions().setTimeout(60_000));
             page.waitForLoadState(LoadState.NETWORKIDLE);
         });
     }
