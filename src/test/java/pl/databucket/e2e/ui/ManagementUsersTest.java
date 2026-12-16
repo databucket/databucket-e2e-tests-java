@@ -12,9 +12,12 @@ import pl.databucket.e2e.support.TestProject;
 import pl.databucket.e2e.support.UiSuite;
 
 import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
+import static pl.databucket.e2e.support.Verify.check;
 import static pl.databucket.e2e.support.Verify.verifyAll;
 
 /** Management > Users: deleting a user (3.29.0) is confirmed by typing the user name; a deleted user is restored
@@ -97,5 +100,28 @@ class ManagementUsersTest {
                         .isNotNull().extracting(u -> u.id).isEqualTo(user.id))
                 .check("description", () -> org.assertj.core.api.Assertions.assertThat(restored.description).isEqualTo("back again")));
         project.management().users().delete(user.id);
+    }
+
+    /** A second answer, coming after the user has added a row, took the row away from the table. */
+    @Test
+    void the_lists_are_loaded_once(TestProject project, Page page) {
+        // the projects of the user menu come when the tab is open, so the page is drawn again before the lists are there
+        page.addInitScript("""
+                const original = window.fetch;
+                const later = {'/api/session/projects': 1000, '/api/manage/users': 2000, '/api/manage/projects': 2000, '/api/roles': 2000};
+                window.fetch = (url, options) => new Promise(resolve => setTimeout(resolve,
+                    later[new URL(url, location.href).pathname] ?? 0)).then(() => original(url, options));
+                """);
+        List<String> requests = new ArrayList<>();
+        page.onRequest(request -> {
+            if (request.method().equals("GET") && request.url().matches(".*/api/(manage/users|manage/projects|roles)"))
+                requests.add(request.url().replaceAll(".*/api/", ""));
+        });
+
+        new ManagementUsersPage(page).openAsSuper(project);
+        page.waitForTimeout(2000);
+
+        check("a request per list", () -> org.assertj.core.api.Assertions.assertThat(requests)
+                .containsExactlyInAnyOrder("manage/users", "manage/projects", "roles"));
     }
 }
