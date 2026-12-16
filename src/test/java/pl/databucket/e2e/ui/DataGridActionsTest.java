@@ -142,6 +142,50 @@ class DataGridActionsTest {
     }
 
     @Test
+    void the_right_button_opens_the_actions_of_a_row(TestProject project, Page page) {
+        ProjectPage ui = open(project, page);
+        String member = project.user(MEMBER).username();
+
+        List<String> items = ui.rowMenu("Alice", "Customer");
+        verifyAll(v -> v
+                .that("first", items.get(0), "Reserve")
+                .that("has the details", items.contains("Data details"), true)
+                .that("has the deletion", items.contains("Delete"), true)
+                .that("last", items.get(items.size() - 1), "Copy Customer"));
+
+        ui.chooseInRowMenu("Reserve");
+        check("Alice: owner is the member", () -> assertThat(ui.row("Alice")).containsText(member));
+        check("Bob: no owner", () -> assertThat(ui.row("Bob")).not().containsText(member));
+
+        // the Chromium of the tests refuses the clipboard without it
+        page.context().grantPermissions(List.of("clipboard-read", "clipboard-write"));
+        ui.rowMenu("Bob", "Customer");
+        ui.chooseInRowMenu("Copy Customer");
+        check("the message says it is copied", () -> assertThat(ui.message()).containsText("Customer copied"));
+        verify("the clipboard", page.evaluate("navigator.clipboard.readText()"), "Bob");
+    }
+
+    @Test
+    void the_right_button_on_a_selected_row_is_for_all_the_selected_ones(TestProject project, Page page) {
+        ProjectPage ui = open(project, page);
+
+        ui.select("Alice", "Carol");
+        verify("items", ui.rowMenu("Alice", "Customer").subList(0, 2), List.of("2 rows selected", "Copy as Markdown table"));
+        ui.chooseInRowMenu("Reserve");
+
+        check("the message says 2 rows reserved", () -> assertThat(ui.message()).containsText("Reserved 2 data row(s)"));
+
+        // the row clicked isn't one of the selected
+        ui.select("Alice");
+        ui.rowMenu("Carol", "Customer");
+        ui.chooseInRowMenu("Release");
+        check("the message is of the row alone", () -> assertThat(ui.message()).containsText("released"));
+        verifyAll(v -> v
+                .that("Alice reserved", rowOf(project, "Alice").reserved(), true)
+                .that("Carol reserved", rowOf(project, "Carol").reserved(), false));
+    }
+
+    @Test
     void deletes_the_selected_rows_after_the_question(TestProject project, Page page) {
         ProjectPage ui = open(project, page);
 

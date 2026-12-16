@@ -3,6 +3,7 @@ package pl.databucket.e2e.pages;
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.options.AriaRole;
+import com.microsoft.playwright.options.MouseButton;
 import pl.databucket.e2e.support.Screenshots;
 import pl.databucket.e2e.support.Json;
 import pl.databucket.e2e.support.TestProject;
@@ -135,6 +136,25 @@ public final class ProjectPage {
         row(row).getByRole(AriaRole.GRIDCELL).last().click();
         Screenshots.screenshot("selected row");
         selectionButton(action).click();
+    }
+
+    /** Opens the menu of the right mouse button on a cell of the row containing the text; gives its items. */
+    public List<String> rowMenu(String row, String column) {
+        return Screenshots.step("Right click " + column + " of the row " + row, () -> {
+            cell(row(row), column).click(new Locator.ClickOptions().setButton(MouseButton.RIGHT));
+            Locator items = page.getByRole(AriaRole.MENUITEM);
+            assertThat(items.first()).isVisible();
+            Screenshots.screenshot("menu");
+            return items.allInnerTexts().stream().map(String::trim).toList();
+        });
+    }
+
+    /** Chooses an item of the open menu of a row. */
+    public void chooseInRowMenu(String item) {
+        Screenshots.step("Choose " + item, () -> {
+            page.getByRole(AriaRole.MENUITEM, new Page.GetByRoleOptions().setName(item).setExact(true)).click();
+            assertThat(page.getByRole(AriaRole.MENU)).isHidden();
+        });
     }
 
     /** Edits the row containing the text: the fields by their column titles. */
