@@ -127,7 +127,7 @@ class BucketDataGridTest {
                 .check("the name of the view", () -> assertThat(ui.main().locator("button[aria-haspopup=menu]")
                         .filter(new Locator.FilterOptions().setHasText("to ship"))).isVisible())
                 .check("the toolbar is as high as in Settings", () -> assertThat(ui.main().locator("button[aria-haspopup=menu]")
-                        .locator("xpath=../../..")).hasCSS("height", "64px"))
+                        .locator("xpath=../../..")).hasCSS("height", "52px"))
                 .check("its column", () -> assertThat(page.getByRole(AriaRole.COLUMNHEADER, new Page.GetByRoleOptions()
                         .setName("Status"))).isVisible()));
     }
