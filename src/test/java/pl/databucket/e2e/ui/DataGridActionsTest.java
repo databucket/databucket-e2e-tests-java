@@ -15,6 +15,7 @@ import pl.databucket.e2e.model.DataRow;
 import pl.databucket.e2e.pages.DataHistoryDialog;
 import pl.databucket.e2e.pages.ProjectPage;
 import pl.databucket.e2e.pages.RichFilterDialog;
+import pl.databucket.e2e.pages.TaskExecutionDialog;
 import pl.databucket.e2e.support.Api;
 import pl.databucket.e2e.support.Area;
 import pl.databucket.e2e.support.Screenshots;
@@ -304,6 +305,40 @@ class DataGridActionsTest {
         });
 
         check("still 1 data row", () -> assertThat(filter.matches()).hasText("1 data row matches the rules"));
+    }
+
+    @Test
+    void the_number_of_matching_rows_is_shown_once_it_is_known(TestProject project, Page page) {
+        long bobId = rowOf(project, "Bob").id();
+        ProjectPage ui = open(project, page);
+        List<Route> held = new ArrayList<>();
+        page.route(url -> url.contains("limit=0"), held::add);
+
+        RichFilterDialog filter = ui.openRichFilter();
+        page.waitForCondition(() -> held.size() == 1);
+        check("Data filter: no number before the answer", () -> assertThat(filter.matches()).hasCount(0));
+        page.unrouteAll();
+        held.get(0).resume();
+        check("Data filter: 3 rows", () -> assertThat(filter.matches()).hasText("3 data rows match the rules"));
+        filter.addNumberRule("Id", bobId + 1000);
+        check("Data filter: 0 rows", () -> assertThat(filter.matches()).hasText("0 data rows match the rules"));
+        page.keyboard().press("Escape");
+        assertThat(page.getByRole(AriaRole.DIALOG)).hasCount(0);
+
+        held.clear();
+        page.route(url -> url.contains("limit=0"), held::add);
+        TaskExecutionDialog tasks = ui.openTaskExecution();
+        page.waitForCondition(() -> held.size() == 1);
+        check("Task execution: no number before the answer", () -> assertThat(tasks.matches()).hasCount(0));
+        tasks.chooseAction("Reserve data");
+        page.waitForCondition(() -> held.size() == 2);
+        Screenshots.step("The late answer: all rows, not the free ones", () -> {
+            page.waitForResponse("**/get?limit=0", () -> held.get(0).resume());
+            page.waitForTimeout(500);
+        });
+        check("Task execution: still no number", () -> assertThat(tasks.matches()).hasCount(0));
+        held.get(1).resume();
+        check("Task execution: 3 free rows", () -> assertThat(tasks.matches()).hasText("3 free data rows match the rules"));
     }
 
     @Test
