@@ -104,6 +104,8 @@ class BucketDataGridTest {
         Map<String, Object> view = admin.get("/api/views", call().expect(200)).<List<Map<String, Object>>>path("")
                 .stream().filter(item -> ((Number) item.get("id")).longValue() == toShip).findFirst().orElseThrow();
         view.put("description", "Paid, not sent yet");
+        // 15: a feature removed with the old table, still stored in views
+        view.put("featuresIds", List.of(1, 2, 15));
         admin.put("/api/views", call().body(view).expect(200));
         ProjectPage ui = new ProjectPage(page);
         ui.openAs(project, MEMBER);
