@@ -2,6 +2,7 @@ package pl.databucket.e2e.ui;
 
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
+import com.microsoft.playwright.Route;
 import com.microsoft.playwright.assertions.LocatorAssertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -14,9 +15,11 @@ import pl.databucket.e2e.pages.DataHistoryDialog;
 import pl.databucket.e2e.pages.ProjectPage;
 import pl.databucket.e2e.pages.RichFilterDialog;
 import pl.databucket.e2e.support.Area;
+import pl.databucket.e2e.support.Screenshots;
 import pl.databucket.e2e.support.TestProject;
 import pl.databucket.e2e.support.UiSuite;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -274,5 +277,28 @@ class DataGridActionsTest {
                 .check("pagination: 1-1 of 1", () -> assertThat(ui.pagination()).hasText("1–1 of 1"))
                 .check("Bob is shown", () -> assertThat(ui.row("Bob")).isVisible())
                 .check("Alice is hidden", () -> assertThat(ui.row("Alice")).isHidden()));
+    }
+
+    @Test
+    void the_rich_filter_counts_the_rows_of_the_rules_as_they_are_now(TestProject project, Page page) {
+        long bobId = rowOf(project, "Bob").id();
+        ProjectPage ui = open(project, page);
+        // the answer for the dialog just opened (no rules) comes after the one for the rule
+        List<Route> held = new ArrayList<>();
+        page.route("**/get?limit=0", route -> {
+            if (held.isEmpty()) held.add(route);
+            else route.resume();
+        });
+
+        RichFilterDialog filter = ui.openRichFilter();
+        page.waitForCondition(() -> !held.isEmpty());
+        filter.addNumberRule("Id", bobId);
+        check("1 data row matches", () -> assertThat(filter.matches()).hasText("1 data row matches the rules"));
+        Screenshots.step("The late answer: 3 rows without the rule", () -> {
+            page.waitForResponse("**/get?limit=0", () -> held.get(0).resume());
+            page.waitForTimeout(500);
+        });
+
+        check("still 1 data row", () -> assertThat(filter.matches()).hasText("1 data row matches the rules"));
     }
 }
