@@ -3,9 +3,11 @@ package pl.databucket.e2e.pages;
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.options.AriaRole;
+import com.microsoft.playwright.options.MouseButton;
 import pl.databucket.e2e.support.Json;
 import pl.databucket.e2e.support.Screenshots;
 
+import java.util.List;
 import java.util.Map;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
@@ -61,6 +63,24 @@ public final class SettingsPage {
         }
         row(row).getByRole(AriaRole.GRIDCELL).first().click();
         page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName(action).setExact(true)).click();
+    }
+
+    /** Opens the menu of the right mouse button on the text in the row containing it; gives its items. */
+    public List<String> rowMenu(String text) {
+        return Screenshots.step("Right click " + text, () -> {
+            row(text).getByText(text, new Locator.GetByTextOptions().setExact(true))
+                    .click(new Locator.ClickOptions().setButton(MouseButton.RIGHT));
+            Locator items = page.getByRole(AriaRole.MENUITEM);
+            assertThat(items.first()).isVisible();
+            Screenshots.screenshot("menu");
+            return items.allInnerTexts().stream().map(String::trim).toList();
+        });
+    }
+
+    /** Chooses an item of the open menu. */
+    public void chooseInRowMenu(String item) {
+        Screenshots.step("Choose " + item, () ->
+                page.getByRole(AriaRole.MENUITEM, new Page.GetByRoleOptions().setName(item).setExact(true)).click());
     }
 
     /** The row being edited (the one with Save and Cancel): of the page, or of the dialog when one is open. */

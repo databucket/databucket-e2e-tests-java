@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
+import static pl.databucket.e2e.support.Call.call;
 import static pl.databucket.e2e.support.Json.obj;
 import static pl.databucket.e2e.support.UserKey.ADMIN;
 import static pl.databucket.e2e.support.UserKey.MEMBER;
@@ -80,6 +81,31 @@ class SettingsTest {
 
         ui.delete("urgent");
         verify("tags", settings(project).tags().list().size(), 0);
+    }
+
+    @Test
+    void the_right_button_opens_the_actions_of_a_row(TestProject project, Page page) {
+        project.quietly(ADMIN).post("/api/tags", call().body(obj("name", "urgent", "description", "to do first",
+                "bucketsIds", List.of(bucketId))).expect(201));
+        SettingsPage ui = open(project, page, "Tags");
+
+        verify("items", ui.rowMenu("urgent"), List.of("Edit", "Delete", "Copy Name"));
+        ui.chooseInRowMenu("Edit");
+        // the first field has the focus, not the menu
+        page.keyboard().press("End");
+        page.keyboard().type("-2");
+        ui.save();
+        verify("name", settings(project).tags().list().get(0).name, "urgent-2");
+
+        page.context().grantPermissions(List.of("clipboard-read", "clipboard-write"));
+        ui.rowMenu("urgent-2");
+        ui.chooseInRowMenu("Copy Name");
+        check("the message says it is copied", () -> assertThat(ui.message()).containsText("Name copied"));
+        verify("the clipboard", page.evaluate("navigator.clipboard.readText()"), "urgent-2");
+
+        ui.rowMenu("urgent-2");
+        ui.chooseInRowMenu("Delete");
+        check("the question is in the row", () -> assertThat(ui.editor()).containsText("Are you sure you want to delete this row?"));
     }
 
     @Test

@@ -3,6 +3,7 @@ package pl.databucket.e2e.ui;
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.options.AriaRole;
+import com.microsoft.playwright.options.MouseButton;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import pl.databucket.e2e.client.Management;
@@ -18,6 +19,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
+import static pl.databucket.e2e.support.Verify.verifyAll;
 
 /** Management > Projects: going from Management to a project without signing in again. */
 @UiSuite
@@ -36,6 +38,32 @@ class ManagementProjectsTest {
 
     private static Locator menuItem(Page page, TestProject project) {
         return page.getByRole(AriaRole.MENUITEM, new Page.GetByRoleOptions().setName(project.name()).setExact(true));
+    }
+
+    @Test
+    void the_dataset_menu_opens_from_the_menu_of_a_project(TestProject project, Page page) {
+        new ManagementUsersPage(page).openAsSuper(project);
+        page.getByRole(AriaRole.TAB, new Page.GetByRoleOptions().setName("Projects")).click();
+        // the table of the projects, not still the one of the users
+        assertThat(page.getByRole(AriaRole.HEADING, new Page.GetByRoleOptions().setName("Projects").setExact(true))).isVisible();
+        page.getByPlaceholder("Search").fill(project.name());
+        Locator cell = page.getByRole(AriaRole.GRIDCELL, new Page.GetByRoleOptions().setName(project.name()).setExact(true));
+
+        assertThat(cell).isVisible();
+        // now: with a menu open the rest of the page is hidden from the roles
+        var place = cell.boundingBox();
+        Screenshots.step("Right click the project", () -> {
+            cell.click(new Locator.ClickOptions().setButton(MouseButton.RIGHT));
+            assertThat(page.getByRole(AriaRole.MENUITEM).filter(new Locator.FilterOptions().setHasText("Clear project"))).isVisible();
+        });
+        Screenshots.step("Choose Import / Export dataset", () -> {
+            page.getByRole(AriaRole.MENUITEM, new Page.GetByRoleOptions().setName("Import / Export dataset")).click();
+            assertThat(page.getByRole(AriaRole.MENUITEM)).hasCount(2);
+        });
+        var menu = page.getByRole(AriaRole.MENU).boundingBox();
+        verifyAll(v -> v
+                .that("the next menu opens at the cell", menu.y >= place.y && menu.y <= place.y + place.height
+                        && menu.x >= place.x && menu.x <= place.x + place.width, true));
     }
 
     @Test
