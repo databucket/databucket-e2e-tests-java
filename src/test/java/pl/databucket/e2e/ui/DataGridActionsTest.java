@@ -308,6 +308,22 @@ class DataGridActionsTest {
     }
 
     @Test
+    void the_search_finds_the_rows_reserved_by_a_user(TestProject project, Page page) {
+        orders(project).reserve(Search.where(rule("$.customer", "==", "Carol")));
+        String robot = project.user(ROBOT).username();
+        ProjectPage ui = open(project, page);
+        assertThat(ui.pagination()).hasText("1–3 of 3");
+
+        // a part of the name in capitals; the robot has created all the rows, which doesn't count
+        String part = robot.substring(4).toUpperCase();
+        Screenshots.step("Search " + part, () -> page.getByPlaceholder("Search").fill(part));
+
+        verifyAll(v -> v
+                .check("only the reserved row", () -> assertThat(ui.pagination()).hasText("1–1 of 1"))
+                .check("Carol", () -> assertThat(ui.row("Carol")).isVisible()));
+    }
+
+    @Test
     void the_number_of_matching_rows_is_shown_once_it_is_known(TestProject project, Page page) {
         long bobId = rowOf(project, "Bob").id();
         ProjectPage ui = open(project, page);
