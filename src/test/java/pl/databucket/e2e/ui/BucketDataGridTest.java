@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import pl.databucket.e2e.pages.ProjectPage;
 import pl.databucket.e2e.support.Api;
 import pl.databucket.e2e.support.ApiResponse;
+import pl.databucket.e2e.support.Role;
 import pl.databucket.e2e.support.Screenshots;
 import pl.databucket.e2e.support.TestProject;
 import pl.databucket.e2e.support.Area;
@@ -130,6 +131,31 @@ class BucketDataGridTest {
                         .locator("xpath=../../..")).hasCSS("height", "52px"))
                 .check("its column", () -> assertThat(page.getByRole(AriaRole.COLUMNHEADER, new Page.GetByRoleOptions()
                         .setName("Status"))).isVisible()));
+    }
+
+    @Test
+    void the_line_under_the_group_meets_the_top_of_the_table(TestProject project, Page page) {
+        long bucketId = project.createBucket("parcels");
+        project.createView(bucketId, "all parcels", obj("customer", "Customer"));
+        project.quietly(ADMIN).post("/api/groups", call().body(obj("name", "Shipping", "shortName", "SHP",
+                "bucketsIds", List.of(bucketId), "roleId", Role.AGENT.id)).expect(201));
+        ProjectPage ui = new ProjectPage(page);
+        ui.openAs(project, MEMBER);
+        ui.openBucket("parcels");
+
+        for (String panel : new String[]{"closed", "open"}) {
+            if (panel.equals("open"))
+                Screenshots.step("Open the left panel", () -> page.getByLabel("open drawer").click());
+            Locator line = page.locator("div:has(> ul > [aria-controls=groups-menu]) > hr");
+            assertThat(line).isVisible();
+            verify(panel + " panel: from the line to the top of the table (px)",
+                    Math.round(bottom(line) - page.locator(".MuiDataGrid-root").boundingBox().y), 0L);
+        }
+    }
+
+    private static double bottom(Locator locator) {
+        var box = locator.boundingBox();
+        return box.y + box.height;
     }
 
     @Test
