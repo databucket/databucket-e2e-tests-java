@@ -160,6 +160,47 @@ class BucketDataGridTest {
         });
     }
 
+    @Test
+    void columns_are_moved_by_dragging_and_with_the_keyboard(TestProject project, Page page) {
+        long bucketId = project.createBucket("parcels");
+        project.createView(bucketId, "all parcels", obj("customer", "Customer"));
+        ProjectPage ui = new ProjectPage(page);
+        ui.openAs(project, MEMBER);
+        ui.openBucket("parcels");
+        page.getByLabel("Show columns").click();
+
+        Screenshots.step("Drag Customer onto Reserved", () -> {
+            Locator customer = page.getByRole(AriaRole.MENUITEM).filter(new Locator.FilterOptions().setHasText("Customer"));
+            customer.hover();
+            page.mouse().down();
+            page.getByRole(AriaRole.MENUITEM).filter(new Locator.FilterOptions().setHasText("Owner")).hover();
+            page.getByRole(AriaRole.MENUITEM).filter(new Locator.FilterOptions().setHasText("Reserved")).hover();
+            Screenshots.screenshot("dragging");
+            page.mouse().up();
+        });
+        check("Customer is before Reserved", () -> assertThat(headers(page))
+                .hasText(new String[]{"Id", "Customer", "Reserved", "Owner", "Modified at"}));
+
+        Screenshots.step("Alt + arrow down on Customer", () -> page.getByRole(AriaRole.MENUITEM)
+                .filter(new Locator.FilterOptions().setHasText("Customer")).press("Alt+ArrowDown"));
+        check("Customer is after Reserved", () -> assertThat(headers(page))
+                .hasText(new String[]{"Id", "Reserved", "Customer", "Owner", "Modified at"}));
+
+        Screenshots.step("Hide Owner with a click", () -> page.getByRole(AriaRole.MENUITEM)
+                .filter(new Locator.FilterOptions().setHasText("Owner")).click());
+        check("without Owner", () -> assertThat(headers(page))
+                .hasText(new String[]{"Id", "Reserved", "Customer", "Modified at"}));
+
+        Screenshots.step("Reset columns", () -> page.getByText("Reset columns").click());
+        check("the columns of the view", () -> assertThat(headers(page))
+                .hasText(new String[]{"Id", "Reserved", "Owner", "Customer", "Modified at"}));
+    }
+
+    // the titles of the data columns (not of the checkboxes), also under an open menu
+    private static Locator headers(Page page) {
+        return page.locator("[role=columnheader]:not([data-field=__check__])");
+    }
+
     private static double right(Locator locator) {
         var box = locator.boundingBox();
         return box.x + box.width;
