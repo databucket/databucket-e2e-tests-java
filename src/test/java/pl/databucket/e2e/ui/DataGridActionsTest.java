@@ -175,6 +175,8 @@ class DataGridActionsTest {
 
         check("the message says 2 rows reserved", () -> assertThat(ui.message()).containsText("Reserved 2 data row(s)"));
 
+        // the page is loaded again, which clears the selection: not while the next row is being selected
+        assertThat(ui.main().getByText("2 rows selected")).isHidden();
         // the row clicked isn't one of the selected
         ui.select("Alice");
         ui.rowMenu("Carol", "Customer");
