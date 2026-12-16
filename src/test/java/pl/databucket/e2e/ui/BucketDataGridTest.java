@@ -111,9 +111,10 @@ class BucketDataGridTest {
         Locator button = ui.main().locator("button[aria-haspopup=menu]").filter(new Locator.FilterOptions().setHasText("all parcels"));
 
         Screenshots.step("Open the menu of the views", () -> {
-            assertThat(page.getByLabel("Paid, not sent yet")).isHidden();
             button.click();
             assertThat(page.getByRole(AriaRole.MENUITEM)).hasText(new String[]{"all parcels", "to ship"});
+            page.getByRole(AriaRole.MENUITEM).last().hover();
+            assertThat(page.getByRole(AriaRole.TOOLTIP)).hasText("Paid, not sent yet");
             Screenshots.screenshot("views");
         });
         Screenshots.step("Choose to ship", () ->
@@ -122,11 +123,6 @@ class BucketDataGridTest {
         verifyAll(v -> v
                 .check("the name of the view", () -> assertThat(ui.main().locator("button[aria-haspopup=menu]")
                         .filter(new Locator.FilterOptions().setHasText("to ship"))).isVisible())
-                .check("its description under the icon", () -> {
-                    page.getByLabel("Paid, not sent yet").hover();
-                    assertThat(page.getByRole(AriaRole.TOOLTIP)).hasText("Paid, not sent yet");
-                    Screenshots.screenshot("description");
-                })
                 .check("the toolbar is as high as in Settings", () -> assertThat(ui.main().locator("button[aria-haspopup=menu]")
                         .locator("xpath=../../..")).hasCSS("height", "64px"))
                 .check("its column", () -> assertThat(page.getByRole(AriaRole.COLUMNHEADER, new Page.GetByRoleOptions()
