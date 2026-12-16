@@ -61,6 +61,8 @@ class ManagementUsersTest {
         users.openAsSuper(project);
         String self = Env.SUPER_USER;
         users.search(self);
+        // the search finds also all the users created by this one, and by the name many of them come before it
+        users.sortById();
 
         users.openDelete(self);
         users.confirmName(self);

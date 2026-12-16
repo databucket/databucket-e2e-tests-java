@@ -52,6 +52,17 @@ public final class ManagementUsersPage {
         Screenshots.step("Search \"" + text + "\"", () -> page.getByPlaceholder("Search").fill(text));
     }
 
+    /** Sorts the list by the id, the oldest accounts first (it starts sorted by the name). */
+    public void sortById() {
+        Screenshots.step("Sort by Id", () -> {
+            // by its text: the name gets "Sort" of the button shown under the mouse
+            Locator header = page.getByRole(AriaRole.COLUMNHEADER)
+                    .filter(new Locator.FilterOptions().setHasText(Pattern.compile("^Id$")));
+            header.click();
+            assertThat(header).hasAttribute("aria-sort", "ascending");
+        });
+    }
+
     /** The row of the user: its text starts with the id, Enabled (Yes / No, not in every version) and the name (other cells, e.g. Created by, may hold names too).
      * The name is escaped by hand: Pattern.quote (\Q...\E) doesn't work in the JavaScript regex of Playwright. */
     public Locator row(String username) {
