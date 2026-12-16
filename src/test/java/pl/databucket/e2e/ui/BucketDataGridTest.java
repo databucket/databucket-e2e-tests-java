@@ -26,6 +26,7 @@ import static pl.databucket.e2e.support.UserKey.ADMIN;
 import static pl.databucket.e2e.support.UserKey.MEMBER;
 import static pl.databucket.e2e.support.UserKey.ROBOT;
 import static pl.databucket.e2e.support.Verify.check;
+import static pl.databucket.e2e.support.Verify.verify;
 import static pl.databucket.e2e.support.Verify.verifyAll;
 
 @UiSuite
@@ -129,5 +130,38 @@ class BucketDataGridTest {
                         .locator("xpath=../../..")).hasCSS("height", "64px"))
                 .check("its column", () -> assertThat(page.getByRole(AriaRole.COLUMNHEADER, new Page.GetByRoleOptions()
                         .setName("Status"))).isVisible()));
+    }
+
+    @Test
+    void few_columns_fill_the_table(TestProject project, Page page) {
+        long bucketId = project.createBucket("parcels");
+        project.createView(bucketId, "all parcels", obj("customer", "Customer"));
+        ProjectPage ui = new ProjectPage(page);
+        ui.openAs(project, MEMBER);
+        ui.openBucket("parcels");
+        Locator last = page.getByRole(AriaRole.COLUMNHEADER).last();
+        assertThat(last).hasText("Modified at");
+        Locator grid = page.getByRole(AriaRole.GRID);
+
+        check("the last column ends at the edge of the table", () -> page.waitForCondition(() -> {
+            double gap = right(grid) - right(last);
+            return gap >= 0 && gap < 10;
+        }));
+        verify("the id stays narrow", page.locator("[role=columnheader][data-field=Id]")
+                .boundingBox().width < 120, true);
+        page.setViewportSize(1000, 700);
+        check("also in a narrower window", () -> page.waitForCondition(() -> {
+            double gap = right(grid) - right(last);
+            return gap >= 0 && gap < 10;
+        }));
+        Screenshots.step("In a window too narrow the columns keep their widths and the table scrolls", () -> {
+            page.setViewportSize(500, 700);
+            page.waitForCondition(() -> right(last) > right(grid));
+        });
+    }
+
+    private static double right(Locator locator) {
+        var box = locator.boundingBox();
+        return box.x + box.width;
     }
 }
