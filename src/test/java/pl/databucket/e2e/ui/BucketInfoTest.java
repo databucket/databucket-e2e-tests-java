@@ -44,6 +44,10 @@ class BucketInfoTest {
         return dialog;
     }
 
+    private static void tab(Locator dialog, String name) {
+        Screenshots.step("Tab " + name, () -> dialog.getByRole(AriaRole.TAB, new Locator.GetByRoleOptions().setName(name)).click());
+    }
+
     private static Locator row(Locator dialog, String text) {
         return dialog.getByRole(AriaRole.ROW).filter(new Locator.FilterOptions().setHasText(text));
     }
@@ -77,18 +81,27 @@ class BucketInfoTest {
         verifyAll(v -> v
                 .check("the id", () -> assertThat(row(dialog, "Id").first()).containsText(String.valueOf(bucketId)))
                 .check("the description", () -> assertThat(dialog).containsText("orders of the shop"))
-                .check("the class", () -> assertThat(dialog).containsText("order – an order"))
-                .check("the tag: id", () -> assertThat(row(dialog, "urgent")).containsText(String.valueOf(tagId)))
-                .check("the tag: description", () -> assertThat(row(dialog, "urgent")).containsText("to do first"))
+                .check("the class", () -> assertThat(dialog).containsText("order – an order")));
+
+        tab(dialog, "Properties");
+        verifyAll(v -> v
                 .check("Customer: path", () -> assertThat(row(dialog, "$.customer")).containsText("Customer"))
                 .check("Customer: indexed", () -> assertThat(row(dialog, "$.customer").locator("svg:has(title:text-is('Yes'))")).isVisible())
                 .check("Status: values", () -> assertThat(row(dialog, "$.status")).containsText("NEW (New order), PAID"))
                 .check("Status: not indexed", () -> assertThat(row(dialog, "$.status").locator("svg:has(title:text-is('No'))")).isVisible()));
 
+        tab(dialog, "Tags");
+        verifyAll(v -> v
+                .check("the tag: id", () -> assertThat(row(dialog, "urgent")).containsText(String.valueOf(tagId)))
+                .check("the tag: description", () -> assertThat(row(dialog, "urgent")).containsText("to do first")));
+
         page.context().grantPermissions(List.of("clipboard-read", "clipboard-write"));
         dialog.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Copy the id " + tagId)).click();
         check("the button says it is copied", () -> assertThat(page.getByRole(AriaRole.TOOLTIP)).hasText("Copied"));
         verify("the clipboard", page.evaluate("navigator.clipboard.readText()"), String.valueOf(tagId));
+        check("no frame around the clicked cell", () -> assertThat(row(dialog, "urgent").getByRole(AriaRole.GRIDCELL).first())
+                .hasCSS("outline-style", "none"));
+        Screenshots.screenshot("copied");
     }
 
     @Test
@@ -100,8 +113,8 @@ class BucketInfoTest {
         openBucket(project, page, "orders");
         Locator dialog = open(page);
 
-        verifyAll(v -> v
-                .check("no class", () -> assertThat(dialog).containsText("The bucket has no class"))
-                .check("no tags", () -> assertThat(dialog.getByText("Tags", new Locator.GetByTextOptions().setExact(true))).hasCount(0)));
+        check("no tab of the tags", () -> assertThat(dialog.getByRole(AriaRole.TAB)).hasText(new String[]{"Bucket", "Properties"}));
+        tab(dialog, "Properties");
+        check("no class", () -> assertThat(dialog).containsText("The bucket has no class"));
     }
 }
