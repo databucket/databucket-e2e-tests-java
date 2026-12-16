@@ -4,6 +4,7 @@ import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Route;
 import com.microsoft.playwright.assertions.LocatorAssertions;
+import com.microsoft.playwright.options.AriaRole;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -14,6 +15,7 @@ import pl.databucket.e2e.model.DataRow;
 import pl.databucket.e2e.pages.DataHistoryDialog;
 import pl.databucket.e2e.pages.ProjectPage;
 import pl.databucket.e2e.pages.RichFilterDialog;
+import pl.databucket.e2e.support.Api;
 import pl.databucket.e2e.support.Area;
 import pl.databucket.e2e.support.Screenshots;
 import pl.databucket.e2e.support.TestProject;
@@ -26,7 +28,9 @@ import java.util.Map;
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThat;
 import static pl.databucket.e2e.client.Rules.rule;
+import static pl.databucket.e2e.support.Call.call;
 import static pl.databucket.e2e.support.Json.obj;
+import static pl.databucket.e2e.support.UserKey.ADMIN;
 import static pl.databucket.e2e.support.UserKey.MEMBER;
 import static pl.databucket.e2e.support.UserKey.ROBOT;
 import static pl.databucket.e2e.support.Verify.check;
@@ -300,5 +304,38 @@ class DataGridActionsTest {
         });
 
         check("still 1 data row", () -> assertThat(filter.matches()).hasText("1 data row matches the rules"));
+    }
+
+    @Test
+    void the_line_of_the_active_tab_lies_on_the_bottom_of_the_title(TestProject project, Page page) {
+        // a saved task with a saved filter: both dialogs have the button with their list in the title
+        Api admin = project.quietly(ADMIN);
+        long filterId = admin.post("/api/filters", call().body(obj("name", "new orders",
+                "configuration", obj("properties", List.of()))).expect(201)).<Number>path("id").longValue();
+        long bucketId = admin.get("/api/buckets", call().expect(200)).<List<Number>>path("id").get(0).longValue();
+        admin.post("/api/tasks", call().body(obj("name", "pay", "filterId", filterId, "bucketsIds", List.of(bucketId),
+                "configuration", obj("properties", List.of(), "actions", obj("type", "remove")))).expect(201));
+        ProjectPage ui = open(project, page);
+
+        ui.openRichFilter();
+        lineOnTheBottom(page, "Data filter", "Select filter");
+        page.keyboard().press("Escape");
+        assertThat(page.getByRole(AriaRole.DIALOG)).hasCount(0);
+
+        ui.openTaskExecution();
+        lineOnTheBottom(page, "Task execution", "Select task");
+    }
+
+    private static void lineOnTheBottom(Page page, String dialog, String list) {
+        Locator title = page.locator(".MuiDialogTitle-root").filter(new Locator.FilterOptions().setHasText(dialog));
+        check(dialog + ": " + list, () -> assertThat(title.getByRole(AriaRole.BUTTON,
+                new Locator.GetByRoleOptions().setName(list))).isVisible());
+        verify(dialog + ": from the line to the bottom (px)",
+                Math.round(bottom(title) - bottom(title.locator(".MuiTabs-indicator"))), 0L);
+    }
+
+    private static double bottom(Locator locator) {
+        var box = locator.boundingBox();
+        return box.y + box.height;
     }
 }
