@@ -308,19 +308,24 @@ class DataGridActionsTest {
     }
 
     @Test
-    void the_search_finds_the_rows_reserved_by_a_user(TestProject project, Page page) {
-        orders(project).reserve(Search.where(rule("$.customer", "==", "Carol")));
-        String robot = project.user(ROBOT).username();
+    void the_search_finds_the_rows_by_their_users(TestProject project, Page page) {
+        // all the rows are created by the robot
+        long bobId = rowOf(project, "Bob").id();
+        project.as(ADMIN).bucket(BUCKET, Map.class).update(Change.set("$.status", "SENT"), bobId);
+        project.as(MEMBER).bucket(BUCKET, Map.class).reserve(Search.where(rule("$.customer", "==", "Carol")));
         ProjectPage ui = open(project, page);
-        assertThat(ui.pagination()).hasText("1–3 of 3");
 
-        // a part of the name in capitals; the robot has created all the rows, which doesn't count
-        String part = robot.substring(4).toUpperCase();
-        Screenshots.step("Search " + part, () -> page.getByPlaceholder("Search").fill(part));
-
+        // a part of the name in capitals
+        ui.search(project.user(ADMIN).username().substring(4).toUpperCase());
         verifyAll(v -> v
-                .check("only the reserved row", () -> assertThat(ui.pagination()).hasText("1–1 of 1"))
-                .check("Carol", () -> assertThat(ui.row("Carol")).isVisible()));
+                .check("modified by the admin: 1 row", () -> assertThat(ui.pagination()).hasText("1–1 of 1"))
+                .check("Bob", () -> assertThat(ui.row("Bob")).isVisible()));
+        ui.search(project.user(MEMBER).username());
+        verifyAll(v -> v
+                .check("reserved by the member: Carol", () -> assertThat(ui.row("Carol")).isVisible())
+                .check("1 row", () -> assertThat(ui.pagination()).hasText("1–1 of 1")));
+        ui.search(project.user(ROBOT).username());
+        check("created by the robot: 3 rows", () -> assertThat(ui.pagination()).hasText("1–3 of 3"));
     }
 
     @Test
