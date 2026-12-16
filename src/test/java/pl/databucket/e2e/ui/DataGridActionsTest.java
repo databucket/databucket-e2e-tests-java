@@ -2,6 +2,7 @@ package pl.databucket.e2e.ui;
 
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
+import com.microsoft.playwright.assertions.LocatorAssertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -118,6 +119,26 @@ class DataGridActionsTest {
         verifyAll(v -> v
                 .that("Alice reserved", rowOf(project, "Alice").reserved(), false)
                 .that("Carol reserved", rowOf(project, "Carol").reserved(), true));
+    }
+
+    @Test
+    void reserves_and_releases_a_row(TestProject project, Page page) {
+        ProjectPage ui = open(project, page);
+        String member = project.user(MEMBER).username();
+
+        ui.reserveRow("Alice", true);
+
+        check("Alice: owner is the member", () -> assertThat(ui.row("Alice")).containsText(member));
+        check("the action is Release at once", () -> assertThat(ui.selectionButton("Release"))
+                .isVisible(new LocatorAssertions.IsVisibleOptions().setTimeout(1_000)));
+        verifyAll(v -> v
+                .that("Alice owner", rowOf(project, "Alice").owner(), member)
+                .that("Bob reserved", rowOf(project, "Bob").reserved(), false));
+
+        ui.reserveRow("Alice", false);
+
+        check("Alice: no owner", () -> assertThat(ui.row("Alice")).not().containsText(member));
+        verify("Alice reserved", rowOf(project, "Alice").reserved(), false);
     }
 
     @Test

@@ -201,6 +201,15 @@ public final class ProjectPage {
         return main().getByRole(AriaRole.ALERT);
     }
 
+    /** Reserves (or releases) the row containing the text with its action and waits for the message. */
+    public void reserveRow(String row, boolean reserve) {
+        String action = reserve ? "Reserve" : "Release";
+        Screenshots.step(action + " the row " + row, () -> {
+            rowAction(row, action);
+            assertThat(message()).containsText(reserve ? "reserved" : "released");
+        });
+    }
+
     /** Reserves (or releases) the selected rows and waits for the message. */
     public void reserveSelected(boolean reserve) {
         String action = reserve ? "Reserve" : "Release";
