@@ -202,7 +202,8 @@ class BucketDataGridTest {
     }
 
     private static double right(Locator locator) {
+        // a column far out of view isn't on the page at all
         var box = locator.boundingBox();
-        return box.x + box.width;
+        return box == null ? Double.MAX_VALUE : box.x + box.width;
     }
 }

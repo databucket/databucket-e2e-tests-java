@@ -105,6 +105,33 @@ class BucketInfoTest {
     }
 
     @Test
+    void the_header_of_the_properties_stays_while_scrolling(TestProject project, Page page) {
+        Api admin = project.quietly(ADMIN);
+        List<Map<String, Object>> properties = IntStream.rangeClosed(1, 40).mapToObj(i ->
+                Map.<String, Object>of("uuid", "p-" + i, "title", "Field " + i, "path", "$.field" + i, "type", "string")).toList();
+        long classId = admin.post("/api/classes", call().body(obj("name", "wide", "configuration", properties)).expect(201))
+                .<Number>path("id").longValue();
+        long bucketId = admin.post("/api/buckets", call().body(obj("name", "wide", "icon", DatabucketIcons.outlinedJson(),
+                "history", false, "protectedData", false, "roleId", Role.AGENT.id, "classId", classId)).expect(201)).<Number>path("id").longValue();
+        project.createView(bucketId, "all", Map.of("field1", "Field 1"));
+
+        openBucket(project, page, "wide");
+        Locator dialog = open(page);
+        tab(dialog, "Properties");
+        Locator header = dialog.getByRole(AriaRole.COLUMNHEADER).filter(new Locator.FilterOptions().setHasText("Path"));
+        double top = header.boundingBox().y;
+        Screenshots.step("Scroll to the last property", () -> {
+            row(dialog, "$.field1").first().hover();
+            page.mouse().wheel(0, 5000);
+            assertThat(row(dialog, "$.field40")).isInViewport();
+            Screenshots.screenshot("scrolled");
+        });
+
+        check("the header is in view", () -> assertThat(header).isInViewport());
+        verify("the header is where it was", Math.abs(header.boundingBox().y - top) < 1, true);
+    }
+
+    @Test
     void is_without_the_tags_when_the_view_does_not_show_them(TestProject project, Page page) {
         long bucketId = project.createBucket("orders");
         project.createView(bucketId, "all orders", Map.of("customer", "Customer"),
