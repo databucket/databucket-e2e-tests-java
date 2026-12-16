@@ -1,23 +1,28 @@
 package pl.databucket.e2e.ui;
 
+import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
+import com.microsoft.playwright.options.AriaRole;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import pl.databucket.e2e.pages.ProjectPage;
 import pl.databucket.e2e.support.Api;
 import pl.databucket.e2e.support.ApiResponse;
+import pl.databucket.e2e.support.Screenshots;
 import pl.databucket.e2e.support.TestProject;
 import pl.databucket.e2e.support.Area;
 import pl.databucket.e2e.support.UiSuite;
 
 import java.util.List;
+import java.util.Map;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThat;
 import static pl.databucket.e2e.support.Call.call;
 import static pl.databucket.e2e.support.Json.arr;
 import static pl.databucket.e2e.support.Json.obj;
+import static pl.databucket.e2e.support.UserKey.ADMIN;
 import static pl.databucket.e2e.support.UserKey.MEMBER;
 import static pl.databucket.e2e.support.UserKey.ROBOT;
 import static pl.databucket.e2e.support.Verify.check;
@@ -88,5 +93,37 @@ class BucketDataGridTest {
                 .that("data[0].properties.customer", found.<String>path("data[0].properties.customer"), "Dave")
                 .that("data[0].properties.status", found.<String>path("data[0].properties.status"), "NEW")
                 .that("data[0].createdBy", found.<String>path("data[0].createdBy"), project.user(MEMBER).username()));
+    }
+
+    @Test
+    void a_view_is_chosen_with_its_name_in_the_toolbar(TestProject project, Page page) {
+        long bucketId = project.createBucket("parcels");
+        project.createView(bucketId, "all parcels", obj("customer", "Customer"));
+        long toShip = project.createView(bucketId, "to ship", obj("status", "Status"));
+        Api admin = project.quietly(ADMIN);
+        Map<String, Object> view = admin.get("/api/views", call().expect(200)).<List<Map<String, Object>>>path("")
+                .stream().filter(item -> ((Number) item.get("id")).longValue() == toShip).findFirst().orElseThrow();
+        view.put("description", "Paid, not sent yet");
+        admin.put("/api/views", call().body(view).expect(200));
+        ProjectPage ui = new ProjectPage(page);
+        ui.openAs(project, MEMBER);
+        ui.openBucket("parcels");
+        Locator button = ui.main().locator("button[aria-haspopup=menu]").filter(new Locator.FilterOptions().setHasText("all parcels"));
+
+        Screenshots.step("Open the menu of the views", () -> {
+            button.click();
+            assertThat(page.getByRole(AriaRole.MENUITEM)).hasText(new String[]{"all parcels", "to shipPaid, not sent yet"});
+            Screenshots.screenshot("views");
+        });
+        Screenshots.step("Choose to ship", () ->
+                page.getByRole(AriaRole.MENUITEM, new Page.GetByRoleOptions().setName("to ship")).click());
+
+        verifyAll(v -> v
+                .check("the name of the view", () -> assertThat(ui.main().locator("button[aria-haspopup=menu]")
+                        .filter(new Locator.FilterOptions().setHasText("to ship"))).isVisible())
+                .check("the toolbar is as high as in Settings", () -> assertThat(ui.main().locator("button[aria-haspopup=menu]")
+                        .locator("xpath=../..")).hasCSS("height", "64px"))
+                .check("its column", () -> assertThat(page.getByRole(AriaRole.COLUMNHEADER, new Page.GetByRoleOptions()
+                        .setName("Status"))).isVisible()));
     }
 }
