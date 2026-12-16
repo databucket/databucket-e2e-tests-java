@@ -130,17 +130,11 @@ public final class ProjectPage {
         assertThat(save).isHidden();
     }
 
-    // an action of a row: its icon, or an item of the menu of the row (⋮, the view feature Compact row actions)
+    // an action of a row: a click selects the row, its actions are next to the view selector
     private void rowAction(String row, String action) {
-        Locator icon = row(row).getByLabel(action, new Locator.GetByLabelOptions().setExact(true));
-        Locator menu = row(row).getByLabel("more", new Locator.GetByLabelOptions().setExact(true));
-        assertThat(icon.or(menu).first()).isVisible();
-        if (icon.count() > 0)
-            icon.click();
-        else {
-            menu.click();
-            page.getByRole(AriaRole.MENUITEM, new Page.GetByRoleOptions().setName(action).setExact(true)).click();
-        }
+        row(row).getByRole(AriaRole.GRIDCELL).last().click();
+        Screenshots.screenshot("selected row");
+        selectionButton(action).click();
     }
 
     /** Edits the row containing the text: the fields by their column titles. */
