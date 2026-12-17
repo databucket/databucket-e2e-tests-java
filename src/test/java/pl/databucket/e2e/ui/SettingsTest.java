@@ -114,7 +114,7 @@ class SettingsTest {
 
         ui.add(obj("Name", "customers", "Description", "our customers"));
         ui.chooseIcon(DatabucketIcons.FILLED_NAME);
-        ui.check("Collect data history");
+        ui.check("History");
         ui.save();
 
         check("the row of customers", () -> assertThat(ui.row("customers")).containsText("our customers"));

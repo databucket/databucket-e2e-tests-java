@@ -136,7 +136,7 @@ public final class SettingsPage {
         return editor().getByRole(AriaRole.TEXTBOX, new Locator.GetByRoleOptions().setName(name).setExact(true));
     }
 
-    /** Checks a checkbox of the edited row, e.g. "Collect data history". */
+    /** Checks a checkbox of the edited row, e.g. "History". */
     public void check(String name) {
         Screenshots.step("Check " + name, () -> editor().getByRole(AriaRole.CHECKBOX,
                 new Locator.GetByRoleOptions().setName(name)).check());
