@@ -3,9 +3,11 @@ package pl.databucket.e2e.pages;
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.options.AriaRole;
+import com.microsoft.playwright.options.MouseButton;
 import pl.databucket.e2e.support.Json;
 import pl.databucket.e2e.support.Screenshots;
 
+import java.util.List;
 import java.util.Map;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
@@ -102,8 +104,9 @@ public final class MasterDetailPage {
     /** Saves and waits until the edit is closed. */
     public void save() {
         Screenshots.step("Save", () -> {
-            button("Save").click();
-            assertThat(button("Edit")).isVisible();
+            saveItem().click();
+            // not "Edit is visible": the rows of an edited list have it too
+            assertThat(saveItem()).isHidden();
         });
     }
 
@@ -117,5 +120,120 @@ public final class MasterDetailPage {
             question().getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName(button)).click();
             assertThat(question()).isHidden();
         });
+    }
+
+    /** Chooses an option of a list among the fields ("Class", "Columns"). */
+    public void chooseOption(String name, String option) {
+        Screenshots.step(name + ": " + option, () -> {
+            combobox(name).click();
+            page.getByRole(AriaRole.OPTION, new Page.GetByRoleOptions().setName(option).setExact(true)).click();
+        });
+    }
+
+    public Locator combobox(String name) {
+        return details().getByRole(AriaRole.COMBOBOX, new Locator.GetByRoleOptions().setName(name).setExact(true));
+    }
+
+    /** Checks a field, e.g. "History". */
+    public void checkField(String name) {
+        Screenshots.step("Check " + name, () -> details().getByRole(AriaRole.CHECKBOX,
+                new Locator.GetByRoleOptions().setName(name).setExact(true)).check());
+    }
+
+    /** Chooses an icon of the icon dialog (a built-in name or a project icon) and saves it there. */
+    public void chooseIcon(String icon) {
+        Screenshots.step("Icon " + icon, () -> {
+            button("Change icon").click();
+            Locator dialog = question();
+            dialog.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName(icon).setExact(true)).click();
+            Screenshots.screenshot("chosen");
+            dialog.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Save")).click();
+            assertThat(dialog).isHidden();
+        });
+    }
+
+    /** Save of the whole item: an edited row of a list in the tab has its own. */
+    public Locator saveItem() {
+        return button("Save").and(page.locator(".MuiButton-root"));
+    }
+
+    /** The edited row of the list in the open tab (an item of an enum, a property of a class). */
+    public Locator editedRow() {
+        return details().getByRole(AriaRole.ROW).filter(new Locator.FilterOptions()
+                .setHas(page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Save"))));
+    }
+
+    /** Adds a row to the list in the open tab and fills its text fields; it stays edited until confirmRow. */
+    public void addRow(Map<String, ?> fields) {
+        Screenshots.step("Add a row " + Json.write(fields), () -> {
+            button("Add").click();
+            fields.forEach((name, value) -> editedRow().getByRole(AriaRole.TEXTBOX,
+                    new Locator.GetByRoleOptions().setName(name).setExact(true)).fill(String.valueOf(value)));
+        });
+    }
+
+    /** Chooses an option in the edited row, e.g. "Type": "Numeric". */
+    public void chooseInRow(String combobox, String option) {
+        Screenshots.step(combobox + ": " + option, () -> {
+            editedRow().getByRole(AriaRole.COMBOBOX, new Locator.GetByRoleOptions().setName(combobox)).click();
+            page.getByRole(AriaRole.OPTION, new Page.GetByRoleOptions().setName(option).setExact(true)).click();
+        });
+    }
+
+    /** Save of the edited row. */
+    public void confirmRow() {
+        Screenshots.step("Save the row", () -> {
+            editedRow().getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Save")).click();
+            assertThat(editedRow()).isHidden();
+        });
+    }
+
+    /** Deletes the chosen item, confirming the question in the place of its name. */
+    public void delete(String item) {
+        Screenshots.step("Delete " + item, () -> {
+            button("Delete").click();
+            assertThat(details()).containsText(item + "\"?");
+            Screenshots.screenshot("question");
+            button("Delete").click();
+            assertThat(details().getByText(item + "\"?")).isHidden();
+        });
+    }
+
+    /** Deletes the chosen bucket: its name is typed in the dialog, as its data goes too. */
+    public void deleteBucket(String name) {
+        Screenshots.step("Delete the bucket " + name, () -> {
+            button("Delete").click();
+            Locator confirm = question();
+            assertThat(confirm).containsText(java.util.regex.Pattern.compile("Remove bucket:\\s*" + name));
+            Locator remove = confirm.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Remove"));
+            assertThat(remove).isDisabled();
+            confirm.getByRole(AriaRole.TEXTBOX).fill(name);
+            Screenshots.screenshot("name typed");
+            remove.click();
+            assertThat(confirm).isHidden();
+        });
+    }
+
+    /** Opens the menu of the right mouse button on an item of the list; gives its items. */
+    public List<String> menuOf(String title, String item) {
+        return Screenshots.step("Right click " + item, () -> {
+            list(title).getByText(item, new Locator.GetByTextOptions().setExact(true))
+                    .click(new Locator.ClickOptions().setButton(MouseButton.RIGHT));
+            Locator items = page.getByRole(AriaRole.MENUITEM);
+            assertThat(items.first()).isVisible();
+            Screenshots.screenshot("menu");
+            return items.allInnerTexts().stream().map(String::trim).toList();
+        });
+    }
+
+    /** Chooses an item of the open menu. */
+    public void chooseInMenu(String item) {
+        Screenshots.step("Choose " + item, () ->
+                page.getByRole(AriaRole.MENUITEM, new Page.GetByRoleOptions().setName(item).setExact(true)).click());
+    }
+
+    /** A message shown after an action, or why a tab can't be saved. */
+    public Locator message() {
+        return page.getByRole(AriaRole.ALERT);
     }
 }
