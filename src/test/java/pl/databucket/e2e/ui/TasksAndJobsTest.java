@@ -152,8 +152,8 @@ class TasksAndJobsTest {
 
             verifyAll(v -> v
                     .check("the job is in the list", () -> assertThat(ui.list(JOBS)).containsText("clean orders"))
-                    .check("the details show the task", () -> assertThat(ui.details()).containsText(TASK))
-                    .check("the details show the keyword", () -> assertThat(ui.details()).containsText("DEV cleaning")));
+                    .check("the details show the task", () -> assertThat(ui.combobox("Task")).hasValue(TASK))
+                    .check("the details show the keyword", () -> assertThat(ui.combobox("Keyword")).hasValue("DEV cleaning")));
             ApiResponse saved = project.as(ADMIN).get("/api/task-schedules", call().expect(200));
             verifyAll(v -> v
                     .that("name", saved.<List<String>>path("name"), List.of("clean orders"))

@@ -146,7 +146,9 @@ class SettingsTest {
         ui.checkField("History");
         ui.save();
 
-        check("customers is shown", () -> assertThat(ui.details()).containsText("our customers"));
+        verifyAll(v -> v
+                .check("customers is shown", () -> assertThat(ui.field("Description")).hasValue("our customers"))
+                .check("read-only until Edit", () -> assertThat(ui.field("Description")).not().isEditable()));
         Bucket customers = bucket(project, "customers");
         verifyAll(v -> v
                 .that("description", customers.description, "our customers")
@@ -171,7 +173,7 @@ class SettingsTest {
 
         verifyAll(v -> v
                 .check("one user", () -> assertThat(ui.details()).containsText("Users (1)"))
-                .check("the role", () -> assertThat(ui.details()).containsText("ADMIN or higher")));
+                .check("the role", () -> assertThat(ui.combobox("Role")).hasValue("ADMIN or higher")));
         ApiResponse saved = project.as(ADMIN).get("/api/buckets", call().expect(200));
         verifyAll(v -> v
                 .that("one user", saved.<List<List<Object>>>path("usersIds").get(0).size(), 1)

@@ -93,7 +93,7 @@ class SettingsTeamsTest {
         ui.fill(obj("Description", "testers"));
         ui.save();
 
-        check("the description", () -> assertThat(ui.details()).containsText("testers"));
+        check("the description", () -> assertThat(ui.field("Description")).hasValue("testers"));
         Team team = settings(project).teams().list().stream().filter(t -> t.name.equals("QA")).findFirst().orElseThrow();
         verifyAll(v -> v
                 .that("description", team.description, "testers")
