@@ -309,7 +309,7 @@ class SettingsTest {
         MasterDetailPage ui = open(project, page, "Columns");
         int before = project.as(ADMIN).get("/api/columns", call().expect(200)).<List<Object>>path("id").size();
 
-        ui.click("Duplicate");
+        ui.list("Columns").getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Duplicate")).click();
         check("the copy is in the list", () -> assertThat(ui.list("Columns").locator(".MuiDataGrid-row")).hasCount(before + 1));
         ui.edit();
         ui.fill(obj("Name", "short"));
