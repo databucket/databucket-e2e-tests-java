@@ -255,6 +255,26 @@ class ManagementTest {
         }
 
         @Test
+        void a_password_reset_without_a_forced_change_can_be_used_at_once(TestProject project) {
+            Management management = project.management();
+            try (TempUsers users = new TempUsers(management)) {
+                String name = unique("e2e-u-");
+                users.create(new ManagedUser().username(name).enabled(true)
+                        .rolesIds(Set.of((short) Role.ROBOT.id)).projectsIds(Set.of((int) project.id())));
+
+                verify("reset: status", management.resetPassword(name, Env.TEST_PASSWORD, false).status(), 200);
+                AuthResponse signedIn = signIn(name, Env.TEST_PASSWORD, (int) project.id()).as(AuthResponse.class);
+                verify("reset with a forced change: status", management.resetPassword(name, Env.TEST_PASSWORD, true).status(), 200);
+                AuthResponse forced = signIn(name, Env.TEST_PASSWORD, (int) project.id()).as(AuthResponse.class);
+
+                verifyAll(v -> v
+                        .check("not forced: signed in to the project", () -> assertThat(signedIn.changePassword()).isNull())
+                        .check("roles: ROBOT, AGENT", () -> assertThat(signedIn.roles()).containsExactlyInAnyOrder("ROBOT", "AGENT"))
+                        .that("forced", forced.changePassword(), true));
+            }
+        }
+
+        @Test
         void a_user_name_and_an_email_are_unique(TestProject project) {
             Management management = project.management();
             try (TempUsers users = new TempUsers(management)) {

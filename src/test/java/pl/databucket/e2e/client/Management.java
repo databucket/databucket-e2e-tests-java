@@ -100,4 +100,10 @@ public final class Management {
     public ApiResponse resetPassword(String username, String password) {
         return api.post("/api/manage/users/password/reset", call().body(Map.of("username", username, "password", password)));
     }
+
+    /** changePassword = false: the user doesn't have to change the password at the next sign-in. */
+    public ApiResponse resetPassword(String username, String password, boolean changePassword) {
+        return api.post("/api/manage/users/password/reset",
+                call().body(Map.of("username", username, "password", password, "changePassword", changePassword)));
+    }
 }

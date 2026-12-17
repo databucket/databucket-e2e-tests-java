@@ -1,9 +1,14 @@
 package pl.databucket.e2e.ui;
 
+import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.options.AriaRole;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import pl.databucket.e2e.model.AuthResponse;
+import pl.databucket.e2e.model.SignIn;
+import pl.databucket.e2e.support.Api;
+import pl.databucket.e2e.support.ApiResponse;
 import pl.databucket.e2e.model.ManagedUser;
 import pl.databucket.e2e.pages.ManagementUsersPage;
 import pl.databucket.e2e.pages.MasterDetailPage;
@@ -19,8 +24,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
+import static pl.databucket.e2e.support.Call.call;
 import static pl.databucket.e2e.support.Verify.check;
 import static pl.databucket.e2e.support.Verify.verifyAll;
 
@@ -146,6 +153,60 @@ class ManagementUsersTest {
                 .that("role", changed.rolesIds, Set.of((short) Role.ROBOT.id))
                 .that("the projects stay", changed.projectsIds, Set.of((int) project.id())));
         project.management().users().delete(changed.id);
+    }
+
+    @Test
+    void a_password_is_reset_with_or_without_a_forced_change(TestProject project, Page page) {
+        String robot = unique();
+        String member = unique();
+        ManagedUser robotUser = createUser(project, robot, Role.ROBOT);
+        ManagedUser memberUser = createUser(project, member, Role.MEMBER);
+        ManagementUsersPage users = new ManagementUsersPage(page);
+        users.openAsSuper(project);
+        Locator reset = users.dialog().getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Reset password"));
+        Locator force = users.dialog().getByRole(AriaRole.CHECKBOX);
+        Locator password = users.dialog().getByLabel("new password");
+
+        users.search(robot);
+        users.choose(robot);
+        users.panel().click("Reset password");
+        assertThat(force).not().isChecked();
+        assertThat(reset).isDisabled();
+        users.confirmName(robot);
+        Screenshots.step("Click Reset password", () -> reset.click());
+        assertThat(password).hasValue(Pattern.compile("^[A-Za-z2-9]{16}$"));
+        String robotPassword = password.inputValue();
+        users.closeDialog();
+
+        users.search(member);
+        users.choose(member);
+        users.panel().click("Reset password");
+        // nothing is left of the user before
+        assertThat(force).isChecked();
+        assertThat(reset).isDisabled();
+        assertThat(password).isHidden();
+        users.confirmName(member);
+        Screenshots.step("Click Reset password", () -> reset.click());
+        assertThat(password).hasValue(Pattern.compile("^[A-Za-z2-9]{16}$"));
+        String memberPassword = password.inputValue();
+
+        verifyAll(v -> v
+                .check("the robot signs in at once", () -> org.assertj.core.api.Assertions.assertThat(
+                        isChangeForced(project, robot, robotPassword)).isFalse())
+                .check("the member has to change it", () -> org.assertj.core.api.Assertions.assertThat(
+                        isChangeForced(project, member, memberPassword)).isTrue()));
+        project.management().users().delete(robotUser.id);
+        project.management().users().delete(memberUser.id);
+    }
+
+    private static ManagedUser createUser(TestProject project, String name, Role role) {
+        return project.management().users().create(new ManagedUser().username(name).enabled(true)
+                .rolesIds(Set.of((short) role.id)).projectsIds(Set.of((int) project.id())));
+    }
+
+    private static boolean isChangeForced(TestProject project, String name, String password) {
+        ApiResponse response = new Api("anonymous").post("/api/public/signin", call().body(new SignIn(name, password, project.id())));
+        return Boolean.TRUE.equals(response.as(AuthResponse.class).changePassword());
     }
 
     @Test
