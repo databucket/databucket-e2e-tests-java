@@ -1,6 +1,8 @@
 package pl.databucket.e2e.ui;
 
+import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
+import com.microsoft.playwright.options.AriaRole;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -87,10 +89,10 @@ class GenerateDataDialogTest {
 
         dialog.previewRows();
         verifyAll(v -> v
-                .check("the preview has the column E-mail", () -> assertThat(dialog.preview().locator("thead")).containsText("E-mail"))
-                .check("the preview has 10 rows", () -> assertThat(dialog.preview().locator("tbody tr")).hasCount(10))
+                .check("the preview has the column E-mail", () -> assertThat(dialog.preview().getByRole(AriaRole.COLUMNHEADER).filter(new Locator.FilterOptions().setHasText("E-mail"))).containsText("E-mail"))
+                .check("the preview has 10 rows", () -> assertThat(dialog.preview().locator(".MuiDataGrid-row")).hasCount(10))
                 .check("the first row has user-1@example.com",
-                        () -> assertThat(dialog.preview().locator("tbody tr").first()).containsText("user-1@example.com")));
+                        () -> assertThat(dialog.preview().locator(".MuiDataGrid-row").first()).containsText("user-1@example.com")));
         verify("count", people(project).count(Search.all()), 0);
 
         dialog.setRows(25);
