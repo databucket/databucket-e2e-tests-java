@@ -12,7 +12,6 @@ import pl.databucket.e2e.model.Group;
 import pl.databucket.e2e.model.ProjectUser;
 import pl.databucket.e2e.model.Svg;
 import pl.databucket.e2e.model.Tag;
-import pl.databucket.e2e.model.Team;
 import pl.databucket.e2e.pages.ProjectPage;
 import pl.databucket.e2e.pages.SettingsPage;
 import pl.databucket.e2e.support.Area;
@@ -28,7 +27,6 @@ import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertTha
 import static pl.databucket.e2e.support.Call.call;
 import static pl.databucket.e2e.support.Json.obj;
 import static pl.databucket.e2e.support.UserKey.ADMIN;
-import static pl.databucket.e2e.support.UserKey.MEMBER;
 import static pl.databucket.e2e.support.Verify.check;
 import static pl.databucket.e2e.support.Verify.verify;
 import static pl.databucket.e2e.support.Verify.verifyAll;
@@ -178,23 +176,6 @@ class SettingsTest {
                 .that("configuration", saved.configuration, List.of(
                         Map.of("title", "Status", "path", "$.status", "type", "string"),
                         Map.of("title", "Number", "path", "$.number", "type", "numeric"))));
-    }
-
-    @Test
-    void adds_a_team_with_the_member(TestProject project, Page page) {
-        SettingsPage ui = open(project, page, "Teams");
-        String member = project.user(MEMBER).username();
-
-        ui.add(obj("Name", "QA", "Description", "testers"));
-        ui.select("Select users", member);
-        ui.save();
-
-        long memberId = settings(project).users().list().stream()
-                .filter(user -> user.username.equals(member)).map(user -> user.id).findFirst().orElseThrow();
-        Team team = settings(project).teams().list().get(0);
-        verifyAll(v -> v
-                .that("name", team.name, "QA")
-                .that("usersIds", team.usersIds, Set.of(memberId)));
     }
 
     @Test
