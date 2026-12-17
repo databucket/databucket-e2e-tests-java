@@ -11,18 +11,26 @@ import pl.databucket.e2e.support.Screenshots;
 import pl.databucket.e2e.support.TestProject;
 
 import java.util.Map;
-import java.util.regex.Pattern;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 import static pl.databucket.e2e.support.Json.obj;
 
-/** Management > Users (SUPER). */
+/** Management > Users (SUPER): the list of the names and the chosen user in tabs (MasterDetailPage). */
 public final class ManagementUsersPage {
 
+    private static final String TITLE = "Users";
+
     private final Page page;
+    private final MasterDetailPage panel;
 
     public ManagementUsersPage(Page page) {
         this.page = page;
+        this.panel = new MasterDetailPage(page);
+    }
+
+    /** The list and the chosen user, with what every such page has. */
+    public MasterDetailPage panel() {
+        return panel;
     }
 
     /** Opens the page as the SUPER user of the project, without the login form (as ProjectPage.openAs). */
@@ -42,32 +50,23 @@ public final class ManagementUsersPage {
             page.navigate("/management/users");
             assertThat(page.getByRole(AriaRole.HEADING, new Page.GetByRoleOptions().setName("Users"))).isVisible();
             // the list of the users is there (it takes long with many accounts): the page isn't ready for a new user before
-            assertThat(page.getByRole(AriaRole.ROW, new Page.GetByRoleOptions().setName(Pattern.compile("^\\d+ "))).first())
+            assertThat(panel.list(TITLE).locator(".MuiDataGrid-row").first())
                     .isVisible(new LocatorAssertions.IsVisibleOptions().setTimeout(60_000));
             page.waitForLoadState(LoadState.NETWORKIDLE);
         });
     }
 
     public void search(String text) {
-        Screenshots.step("Search \"" + text + "\"", () -> page.getByPlaceholder("Search").fill(text));
+        Screenshots.step("Search \"" + text + "\"", () -> panel.list(TITLE).getByPlaceholder("Search").fill(text));
     }
 
-    /** Sorts the list by the id, the oldest accounts first (it starts sorted by the name). */
-    public void sortById() {
-        Screenshots.step("Sort by Id", () -> {
-            // by its text: the name gets "Sort" of the button shown under the mouse
-            Locator header = page.getByRole(AriaRole.COLUMNHEADER)
-                    .filter(new Locator.FilterOptions().setHasText(Pattern.compile("^Id$")));
-            header.click();
-            assertThat(header).hasAttribute("aria-sort", "ascending");
-        });
-    }
-
-    /** The row of the user: its text starts with the id, Enabled (Yes / No, not in every version) and the name (other cells, e.g. Created by, may hold names too).
-     * The name is escaped by hand: Pattern.quote (\Q...\E) doesn't work in the JavaScript regex of Playwright. */
+    /** The name of the user in the list. */
     public Locator row(String username) {
-        return page.getByRole(AriaRole.ROW, new Page.GetByRoleOptions()
-                .setName(Pattern.compile("^\\d+ (?:(?:Yes|No) )?" + username.replaceAll("[\\W]", "\\\\$0") + "(\\s|$)")));
+        return panel.list(TITLE).getByRole(AriaRole.GRIDCELL, new Locator.GetByRoleOptions().setName(username).setExact(true));
+    }
+
+    public void choose(String username) {
+        panel.choose(TITLE, username);
     }
 
     public Locator dialog() {
@@ -80,9 +79,8 @@ public final class ManagementUsersPage {
 
     public void openDelete(String username) {
         Screenshots.step("Delete user " + username, () -> {
-            // the actions of the selected row are in the toolbar of the table
-            row(username).getByRole(AriaRole.GRIDCELL).first().click();
-            page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Delete").setExact(true)).click();
+            choose(username);
+            panel.button("Delete").click();
             assertThat(dialog().getByRole(AriaRole.HEADING, new Locator.GetByRoleOptions().setName("Delete user"))).isVisible();
         });
     }
@@ -95,19 +93,16 @@ public final class ManagementUsersPage {
         Screenshots.step("Click Delete", () -> deleteButton().click());
     }
 
-    /** The row being added or edited (the one with Save and Cancel). */
+    /** Save of the added or edited user: shown as long as it is edited. */
     public Locator editor() {
-        return page.getByRole(AriaRole.ROW).filter(new Locator.FilterOptions()
-                .setHas(page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Save"))));
+        return panel.saveItem();
     }
 
-    /** Adds a user in the row editor (name and description) and clicks Save; the row stays open if it is refused. */
+    /** Adds a user (name and description) and clicks Save; the user stays edited if it is refused. */
     public void add(String username, String description) {
         Screenshots.step("Add the user " + username, () -> {
-            page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Add").setExact(true)).click();
-            Locator row = editor();
-            row.getByRole(AriaRole.TEXTBOX, new Locator.GetByRoleOptions().setName("Name")).fill(username);
-            row.getByRole(AriaRole.TEXTBOX, new Locator.GetByRoleOptions().setName("Description")).fill(description);
+            panel.add(TITLE);
+            panel.fill(Map.of("Name", username, "Description", description));
             Screenshots.screenshot("filled");
             save();
         });
@@ -115,8 +110,7 @@ public final class ManagementUsersPage {
 
     /** Clicks Save of a new user and waits for the server's answer (accepted or refused). */
     public void save() {
-        Screenshots.step("Click Save", () -> waitForPost(() ->
-                editor().getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Save")).click()));
+        Screenshots.step("Click Save", () -> waitForPost(() -> editor().click()));
     }
 
     // a busy server may answer later than an assertion waits, and what the test reads next depends on the answer

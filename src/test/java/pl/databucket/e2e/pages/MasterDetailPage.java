@@ -13,8 +13,7 @@ import java.util.Map;
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 
 /**
- * A tab of the project settings with the list of the items on the left and the chosen one in tabs on the right
- * (Settings: Teams). The item is edited as a whole: Edit or Add, changes in any tab, one Save.
+ * A page of Settings or Management with the list of the items on the left and the chosen one in tabs on the right. The item is edited as a whole: Edit or Add, changes in any tab, one Save.
  */
 public final class MasterDetailPage {
 

@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import pl.databucket.e2e.client.Management;
 import pl.databucket.e2e.model.ManagedProject;
 import pl.databucket.e2e.pages.ManagementUsersPage;
+import pl.databucket.e2e.pages.MasterDetailPage;
 import pl.databucket.e2e.support.Area;
 import pl.databucket.e2e.support.Env;
 import pl.databucket.e2e.support.Screenshots;
@@ -16,12 +17,13 @@ import pl.databucket.e2e.support.TestProject;
 import pl.databucket.e2e.support.UiSuite;
 
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 import static pl.databucket.e2e.support.Verify.verifyAll;
 
-/** Management > Projects: going from Management to a project without signing in again. */
+/** Management > Projects: adding, changing and deleting them, and going from Management to a project without signing in again. */
 @UiSuite
 @Area(Area.MANAGEMENT)
 @DisplayName("Management projects")
@@ -40,14 +42,77 @@ class ManagementProjectsTest {
         return page.getByRole(AriaRole.MENUITEM, new Page.GetByRoleOptions().setName(project.name()).setExact(true));
     }
 
+    private static MasterDetailPage openProjects(Page page, TestProject project) {
+        new ManagementUsersPage(page).openAsSuper(project);
+        MasterDetailPage panel = new MasterDetailPage(page);
+        Screenshots.step("Tab Projects of Management", () -> {
+            // not the tab of the chosen user with its projects
+            page.getByRole(AriaRole.TAB, new Page.GetByRoleOptions().setName("Projects").setExact(true)).click();
+            assertThat(panel.list("Projects")).isVisible();
+            assertThat(panel.details().getByRole(AriaRole.TAB).first()).isVisible();
+        });
+        return panel;
+    }
+
+    @Test
+    void a_project_is_added_with_a_user_changed_and_deleted(TestProject project, Page page) {
+        String name = project.name() + "-n";
+        MasterDetailPage panel = openProjects(page, project);
+
+        panel.add("Projects");
+        panel.fill(Map.of("Name", name, "Description", "of the e2e tests"));
+        panel.openTab("Users");
+        panel.details().getByPlaceholder("Search").fill(Env.SUPER_USER);
+        Screenshots.step("Check " + Env.SUPER_USER, () -> panel.rows()
+                .filter(new Locator.FilterOptions().setHas(page.getByRole(AriaRole.GRIDCELL,
+                        new Page.GetByRoleOptions().setName(Env.SUPER_USER).setExact(true))))
+                .getByRole(AriaRole.CHECKBOX).check());
+        panel.save();
+        ManagedProject added = find(project, name);
+        assertThat(panel.tab("Users")).hasText("Users (1)");
+
+        panel.edit();
+        panel.openTab("Details");
+        panel.checkField("Public");
+        panel.save();
+        ManagedProject changed = find(project, name);
+
+        Screenshots.step("Delete the empty project " + name, () -> {
+            panel.button("Delete").click();
+            panel.question().getByRole(AriaRole.TEXTBOX).fill(name);
+            Screenshots.screenshot("name typed");
+            panel.question().getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Delete")).click();
+            assertThat(panel.question().getByRole(AriaRole.TEXTBOX)).isHidden();
+        });
+
+        verifyAll(v -> v
+                .that("a user", added.usersIds.size(), 1)
+                .that("enabled", added.enabled, true)
+                .that("public", changed.publicVisible, true)
+                .that("the users stay", changed.usersIds, added.usersIds)
+                .that("deleted", project.management().projects().list().stream().anyMatch(item -> item.name.equals(name)), false));
+    }
+
+    @Test
+    void a_project_with_content_can_not_be_deleted(TestProject project, Page page) {
+        project.createBucket("orders");
+        MasterDetailPage panel = openProjects(page, project);
+        panel.list("Projects").getByPlaceholder("Search").fill(project.name());
+        panel.choose("Projects", project.name());
+
+        assertThat(panel.button("Clear project")).isEnabled();
+        assertThat(panel.button("Delete")).isDisabled();
+    }
+
+    private static ManagedProject find(TestProject project, String name) {
+        return project.management().projects().list().stream().filter(item -> item.name.equals(name)).findFirst().orElseThrow();
+    }
+
     @Test
     void the_dataset_menu_opens_from_the_menu_of_a_project(TestProject project, Page page) {
-        new ManagementUsersPage(page).openAsSuper(project);
-        page.getByRole(AriaRole.TAB, new Page.GetByRoleOptions().setName("Projects")).click();
-        // the table of the projects, not still the one of the users
-        assertThat(page.getByRole(AriaRole.HEADING, new Page.GetByRoleOptions().setName("Projects").setExact(true))).isVisible();
-        page.getByPlaceholder("Search").fill(project.name());
-        Locator cell = page.getByRole(AriaRole.GRIDCELL, new Page.GetByRoleOptions().setName(project.name()).setExact(true));
+        Locator list = openProjects(page, project).list("Projects");
+        list.getByPlaceholder("Search").fill(project.name());
+        Locator cell = list.getByRole(AriaRole.GRIDCELL, new Locator.GetByRoleOptions().setName(project.name()).setExact(true));
 
         assertThat(cell).isVisible();
         // now: with a menu open the rest of the page is hidden from the roles

@@ -1,19 +1,23 @@
 package pl.databucket.e2e.ui;
 
 import com.microsoft.playwright.Page;
+import com.microsoft.playwright.options.AriaRole;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import pl.databucket.e2e.model.ManagedUser;
 import pl.databucket.e2e.pages.ManagementUsersPage;
+import pl.databucket.e2e.pages.MasterDetailPage;
 import pl.databucket.e2e.support.Area;
 import pl.databucket.e2e.support.Env;
 import pl.databucket.e2e.support.Role;
+import pl.databucket.e2e.support.Screenshots;
 import pl.databucket.e2e.support.TestProject;
 import pl.databucket.e2e.support.UiSuite;
 
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
@@ -21,7 +25,7 @@ import static pl.databucket.e2e.support.Verify.check;
 import static pl.databucket.e2e.support.Verify.verifyAll;
 
 /** Management > Users: deleting a user (3.29.0) is confirmed by typing the user name; a deleted user is restored
- * from the row editor (3.29.3). */
+ * from the form of a new one (3.29.3). */
 @UiSuite
 @Area(Area.MANAGEMENT)
 @DisplayName("Management users")
@@ -61,8 +65,6 @@ class ManagementUsersTest {
         users.openAsSuper(project);
         String self = Env.SUPER_USER;
         users.search(self);
-        // the search finds also all the users created by this one, and by the name many of them come before it
-        users.sortById();
 
         users.openDelete(self);
         users.confirmName(self);
@@ -102,6 +104,71 @@ class ManagementUsersTest {
                         .isNotNull().extracting(u -> u.id).isEqualTo(user.id))
                 .check("description", () -> org.assertj.core.api.Assertions.assertThat(restored.description).isEqualTo("back again")));
         project.management().users().delete(user.id);
+    }
+
+    @Test
+    void a_user_is_added_and_changed_in_the_tabs(TestProject project, Page page) {
+        String name = unique();
+        ManagementUsersPage users = new ManagementUsersPage(page);
+        users.openAsSuper(project);
+        MasterDetailPage panel = users.panel();
+
+        panel.add("Users");
+        panel.fill(Map.of("Name", name, "Email", "not an email"));
+        panel.click("Save");
+        assertThat(panel.details().getByText("Not a valid email address")).isVisible();
+        panel.fill(Map.of("Email", name + "@example.com", "Expiration date", "2031-05-06T07:08"));
+        panel.chooseOption("Role", "MEMBER");
+        panel.openTab("Projects");
+        panel.details().getByPlaceholder("Search").fill(project.name());
+        panel.check(project.name(), true);
+        panel.save();
+
+        ManagedUser added = find(project, name);
+        panel.openTab("Details");
+        verifyAll(v -> v
+                .check("the name can't be changed", () -> assertThat(panel.field("Name")).isHidden())
+                .check("the email is read-only", () -> assertThat(panel.field("Email")).not().isEditable())
+                .check("the project in the tab", () -> assertThat(panel.tab("Projects")).hasText("Projects (1)"))
+                .that("role", added.rolesIds, Set.of((short) Role.MEMBER.id))
+                .that("projects", added.projectsIds, Set.of((int) project.id()))
+                .that("email", added.email, name + "@example.com")
+                .that("enabled", added.enabled, true));
+
+        panel.edit();
+        panel.fill(Map.of("Description", "changed"));
+        panel.chooseOption("Role", "ROBOT");
+        panel.save();
+
+        ManagedUser changed = find(project, name);
+        verifyAll(v -> v
+                .that("description", changed.description, "changed")
+                .that("role", changed.rolesIds, Set.of((short) Role.ROBOT.id))
+                .that("the projects stay", changed.projectsIds, Set.of((int) project.id())));
+        project.management().users().delete(changed.id);
+    }
+
+    @Test
+    void unsaved_changes_are_asked_about_before_another_tab_of_management(TestProject project, Page page) {
+        ManagementUsersPage users = new ManagementUsersPage(page);
+        users.openAsSuper(project);
+        MasterDetailPage panel = users.panel();
+        panel.add("Users");
+        panel.fill(Map.of("Name", "unsaved"));
+
+        Screenshots.step("Go to Projects", () -> page.getByRole(AriaRole.TAB,
+                new Page.GetByRoleOptions().setName("Projects").setExact(true)).click());
+        panel.answer("Keep editing");
+        assertThat(panel.field("Name")).hasValue("unsaved");
+
+        Screenshots.step("Go to Projects", () -> page.getByRole(AriaRole.TAB,
+                new Page.GetByRoleOptions().setName("Projects").setExact(true)).click());
+        panel.answer("Discard");
+        assertThat(panel.list("Projects")).isVisible();
+    }
+
+    private static ManagedUser find(TestProject project, String name) {
+        return project.management().users().list().stream().filter(user -> user.username.equals(name)).findFirst().orElseThrow();
     }
 
     /** A second answer, coming after the user has added a row, took the row away from the table. */
