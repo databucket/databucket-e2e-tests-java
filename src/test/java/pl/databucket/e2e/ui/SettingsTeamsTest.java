@@ -1,6 +1,8 @@
 package pl.databucket.e2e.ui;
 
+import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
+import com.microsoft.playwright.options.AriaRole;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import pl.databucket.e2e.client.Settings;
@@ -98,6 +100,15 @@ class SettingsTeamsTest {
         verifyAll(v -> v
                 .that("description", team.description, "testers")
                 .that("usersIds", team.usersIds, Set.of(userId(project, ADMIN))));
+    }
+
+    @Test
+    void the_question_mark_says_what_teams_are_for(TestProject project, Page page) {
+        MasterDetailPage ui = open(project, page);
+
+        ui.list(TEAMS).getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("About Teams")).hover();
+
+        check("the description", () -> assertThat(page.getByRole(AriaRole.TOOLTIP)).containsText("Teams give access to many users at once"));
     }
 
     @Test
