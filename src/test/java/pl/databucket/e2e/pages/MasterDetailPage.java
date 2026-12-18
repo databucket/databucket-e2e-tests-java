@@ -17,6 +17,8 @@ import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertTha
  */
 public final class MasterDetailPage {
 
+    private static final java.util.regex.Pattern EDITING = java.util.regex.Pattern.compile("MuiDataGrid-cell--editing");
+
     private final Page page;
 
     public MasterDetailPage(Page page) {
@@ -184,6 +186,56 @@ public final class MasterDetailPage {
         Screenshots.step("Save the row", () -> {
             editedRow().getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Save")).click();
             assertThat(editedRow()).isHidden();
+        });
+    }
+
+    /** A cell of the list in the open tab: the row (from 0) and the title of the column. */
+    public Locator cell(int row, String column) {
+        String index = details().getByRole(AriaRole.COLUMNHEADER, new Locator.GetByRoleOptions().setName(column).setExact(true))
+                .getAttribute("aria-colindex");
+        return rows().nth(row).locator("[aria-colindex=\"" + index + "\"]");
+    }
+
+    /** Edits a cell of the list in the open tab (a click edits it), types the text and leaves it with Tab. */
+    public void editCell(int row, String column, String text) {
+        Screenshots.step(column + " of row " + (row + 1) + ": " + text, () -> {
+            cell(row, column).click();
+            assertThat(cell(row, column)).hasClass(EDITING);
+            page.keyboard().press("Control+A");
+            page.keyboard().type(text);
+            page.keyboard().press("Tab");
+            assertThat(cell(row, column)).not().hasClass(EDITING);
+        });
+    }
+
+    /** Types into a cell of the list in the open tab and leaves it with Escape: the value isn't taken. */
+    public void typeAndEscape(int row, String column, String text) {
+        Screenshots.step(column + " of row " + (row + 1) + ": " + text + ", Escape", () -> {
+            cell(row, column).click();
+            page.keyboard().press("Control+A");
+            page.keyboard().type(text);
+            page.keyboard().press("Escape");
+            assertThat(cell(row, column)).not().hasClass(EDITING);
+        });
+    }
+
+    /** A checkbox cell of the list in the open tab changes with one click. */
+    public void toggleCell(int row, String column) {
+        Screenshots.step("Toggle " + column + " of row " + (row + 1), () -> cell(row, column).click());
+    }
+
+    /** Chooses an option in a cell of the list in the open tab (its list opens with the click, or with its field). */
+    public void chooseInCell(int row, String column, String option) {
+        Screenshots.step(column + " of row " + (row + 1) + ": " + option, () -> {
+            cell(row, column).click();
+            Locator choice = page.getByRole(AriaRole.OPTION, new Page.GetByRoleOptions().setName(option).setExact(true));
+            if (!page.getByRole(AriaRole.LISTBOX).isVisible())
+                cell(row, column).getByRole(AriaRole.COMBOBOX).click();
+            choice.click();
+            assertThat(page.getByRole(AriaRole.LISTBOX)).isHidden();
+            if (cell(row, column).getAttribute("class").contains("MuiDataGrid-cell--editing"))
+                page.keyboard().press("Tab");
+            assertThat(cell(row, column)).not().hasClass(EDITING);
         });
     }
 
