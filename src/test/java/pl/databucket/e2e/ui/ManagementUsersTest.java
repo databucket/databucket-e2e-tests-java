@@ -168,14 +168,11 @@ class ManagementUsersTest {
         Locator reset = tab.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Reset password"));
         Locator force = tab.getByRole(AriaRole.CHECKBOX);
         Locator password = tab.getByLabel("new password");
-        Locator name = tab.getByLabel("user name", new Locator.GetByLabelOptions().setExact(true));
 
         users.search(robot);
         users.choose(robot);
         users.panel().openTab("Password");
         assertThat(force).not().isChecked();
-        assertThat(reset).isDisabled();
-        Screenshots.step("Type \"" + robot + "\" to confirm", () -> name.fill(robot));
         Screenshots.step("Click Reset password", () -> reset.click());
         assertThat(password).hasValue(Pattern.compile("^[A-Za-z2-9]{16}$"));
         String robotPassword = password.inputValue();
@@ -185,9 +182,7 @@ class ManagementUsersTest {
         // the tab stays open; nothing is left of the user before
         assertThat(users.panel().tab("Password")).hasAttribute("aria-selected", "true");
         assertThat(force).isChecked();
-        assertThat(reset).isDisabled();
         assertThat(password).isHidden();
-        Screenshots.step("Type \"" + member + "\" to confirm", () -> name.fill(member));
         Screenshots.step("Click Reset password", () -> reset.click());
         assertThat(password).hasValue(Pattern.compile("^[A-Za-z2-9]{16}$"));
         String memberPassword = password.inputValue();
