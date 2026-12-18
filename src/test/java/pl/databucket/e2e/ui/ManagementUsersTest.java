@@ -163,29 +163,31 @@ class ManagementUsersTest {
         ManagedUser memberUser = createUser(project, member, Role.MEMBER);
         ManagementUsersPage users = new ManagementUsersPage(page);
         users.openAsSuper(project);
-        Locator reset = users.dialog().getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Reset password"));
-        Locator force = users.dialog().getByRole(AriaRole.CHECKBOX);
-        Locator password = users.dialog().getByLabel("new password");
+        // the tab Password of the user, no dialog
+        Locator tab = users.panel().details().getByRole(AriaRole.TABPANEL);
+        Locator reset = tab.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Reset password"));
+        Locator force = tab.getByRole(AriaRole.CHECKBOX);
+        Locator password = tab.getByLabel("new password");
+        Locator name = tab.getByLabel("user name", new Locator.GetByLabelOptions().setExact(true));
 
         users.search(robot);
         users.choose(robot);
-        users.panel().click("Reset password");
+        users.panel().openTab("Password");
         assertThat(force).not().isChecked();
         assertThat(reset).isDisabled();
-        users.confirmName(robot);
+        Screenshots.step("Type \"" + robot + "\" to confirm", () -> name.fill(robot));
         Screenshots.step("Click Reset password", () -> reset.click());
         assertThat(password).hasValue(Pattern.compile("^[A-Za-z2-9]{16}$"));
         String robotPassword = password.inputValue();
-        users.closeDialog();
 
         users.search(member);
         users.choose(member);
-        users.panel().click("Reset password");
-        // nothing is left of the user before
+        // the tab stays open; nothing is left of the user before
+        assertThat(users.panel().tab("Password")).hasAttribute("aria-selected", "true");
         assertThat(force).isChecked();
         assertThat(reset).isDisabled();
         assertThat(password).isHidden();
-        users.confirmName(member);
+        Screenshots.step("Type \"" + member + "\" to confirm", () -> name.fill(member));
         Screenshots.step("Click Reset password", () -> reset.click());
         assertThat(password).hasValue(Pattern.compile("^[A-Za-z2-9]{16}$"));
         String memberPassword = password.inputValue();
