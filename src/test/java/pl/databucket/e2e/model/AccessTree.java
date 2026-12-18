@@ -22,8 +22,8 @@ public record AccessTree(List<AuthResponse.AuthProject> projects, List<TreeGroup
     public record TreeGroup(Long id, String name, String shortName, Set<Long> bucketsIds) {
     }
 
-    public record TreeBucket(Long id, String name, String iconName, String iconColor, String iconSvg, Long classId,
-                             boolean history) {
+    public record TreeBucket(Long id, String name, String description, String iconName, String iconColor, String iconSvg,
+                             Long classId, boolean history, List<IndexedProperty> indexedProperties) {
     }
 
     public record TreeView(Long id, String name, String description, Set<Long> classesIds, Set<Long> bucketsIds,

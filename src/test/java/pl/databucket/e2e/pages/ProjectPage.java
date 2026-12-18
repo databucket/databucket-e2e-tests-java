@@ -3,6 +3,7 @@ package pl.databucket.e2e.pages;
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.options.AriaRole;
+import com.microsoft.playwright.options.MouseButton;
 import pl.databucket.e2e.support.Screenshots;
 import pl.databucket.e2e.support.Json;
 import pl.databucket.e2e.support.TestProject;
@@ -38,7 +39,7 @@ public final class ProjectPage {
     }
 
     public Locator pagination() {
-        return main().getByText(Pattern.compile("^\\d+-\\d+ of \\d+$"));
+        return main().getByText(Pattern.compile("^\\d+[-–]\\d+ of \\d+$"));
     }
 
     /**
@@ -90,61 +91,103 @@ public final class ProjectPage {
         Screenshots.step("Search \"" + text + "\"", () -> searchBox().fill(text));
     }
 
-    /** Adds a row with the grid's inline editor; fields by their column titles, in the given order. */
+    /** Adds a row: its fields are written in the cells (by the column titles) of the new row, then saved. */
     public void addRow(Map<String, ?> values) {
         Screenshots.step("Add a row " + Json.write(values), () -> {
             addButton().click();
-            Locator editor = main().getByRole(AriaRole.ROW).filter(new Locator.FilterOptions()
-                    .setHas(page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Save"))));
-            values.forEach((column, value) ->
-                    editor.getByRole(AriaRole.TEXTBOX, new Locator.GetByRoleOptions().setName(column)).fill(String.valueOf(value)));
-            editor.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Save")).click();
-            assertThat(editor).isHidden();
+            writeCells(main().locator(".row-new"), values);
+            save();
         });
     }
 
-    /** The row being edited or deleted in the grid (the one with Save and Cancel). */
-    public Locator editedRow() {
-        return main().getByRole(AriaRole.ROW).filter(new Locator.FilterOptions()
-                .setHas(page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Save"))));
+    // the cell of the column: the header and the cells have the same aria-colindex
+    private Locator cell(Locator row, String column) {
+        String index = columnHeader(column).getAttribute("aria-colindex");
+        return row.locator("[role=gridcell][aria-colindex='" + index + "']");
     }
 
-    // an item of the menu of a row (the button "Actions" of the row)
-    private void rowMenu(String row, String item) {
-        row(row).getByRole(AriaRole.BUTTON).first().click();
-        page.getByRole(AriaRole.MENUITEM, new Page.GetByRoleOptions().setName(item).setExact(true)).click();
+    private Locator columnHeader(String column) {
+        return main().getByRole(AriaRole.COLUMNHEADER).filter(new Locator.FilterOptions()
+                .setHasText(Pattern.compile("^" + column + "$")));
+    }
+
+    // a double click opens the cell, Enter closes it; nothing is sent until Save
+    private void writeCells(Locator row, Map<String, ?> values) {
+        values.forEach((column, value) -> {
+            Locator cell = cell(row, column);
+            cell.dblclick();
+            Locator input = cell.getByRole(AriaRole.TEXTBOX);
+            input.fill(String.valueOf(value));
+            input.press("Enter");
+            assertThat(cell).hasText(String.valueOf(value));
+        });
+    }
+
+    // saves the changed cells; the button is there only with unsaved changes
+    private void save() {
+        Screenshots.screenshot("edited");
+        Locator save = main().getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Save").setExact(true));
+        save.click();
+        assertThat(save).isHidden();
+    }
+
+    // an action of a row: a click selects the row, its actions are next to the view selector
+    private void rowAction(String row, String action) {
+        row(row).getByRole(AriaRole.GRIDCELL).last().click();
+        Screenshots.screenshot("selected row");
+        selectionButton(action).click();
+    }
+
+    /** Opens the menu of the right mouse button on a cell of the row containing the text; gives its items. */
+    public List<String> rowMenu(String row, String column) {
+        return Screenshots.step("Right click " + column + " of the row " + row, () -> {
+            cell(row(row), column).click(new Locator.ClickOptions().setButton(MouseButton.RIGHT));
+            Locator items = page.getByRole(AriaRole.MENUITEM);
+            assertThat(items.first()).isVisible();
+            Screenshots.screenshot("menu");
+            return items.allInnerTexts().stream().map(String::trim).toList();
+        });
+    }
+
+    /** Chooses an item of the open menu of a row. */
+    public void chooseInRowMenu(String item) {
+        Screenshots.step("Choose " + item, () -> {
+            page.getByRole(AriaRole.MENUITEM, new Page.GetByRoleOptions().setName(item).setExact(true)).click();
+            assertThat(page.getByRole(AriaRole.MENU)).isHidden();
+        });
     }
 
     /** Edits the row containing the text: the fields by their column titles. */
     public void editRow(String row, Map<String, ?> values) {
         Screenshots.step("Edit the row " + row + ": " + Json.write(values), () -> {
-            rowMenu(row, "Edit");
-            Locator editor = editedRow();
-            values.forEach((column, value) -> editor.getByRole(AriaRole.TEXTBOX,
-                    new Locator.GetByRoleOptions().setName(column)).fill(String.valueOf(value)));
-            Screenshots.screenshot("edited");
-            editor.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Save")).click();
-            assertThat(editor).isHidden();
+            // by the id: the text of the row may be the edited one
+            writeCells(main().locator("[role=row][data-id='" + row(row).getAttribute("data-id") + "']"), values);
+            save();
         });
     }
 
-    /** Deletes the row containing the text from its menu, confirming the question in the row. */
+    /** Deletes the row containing the text, confirming the dialog "Delete 1 row?". */
     public void deleteRow(String row) {
         Screenshots.step("Delete the row " + row, () -> {
-            rowMenu(row, "Delete");
-            Locator question = editedRow();
-            assertThat(question).containsText("Are you sure you want to delete this row?");
-            Screenshots.screenshot("question");
-            question.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Save")).click();
-            assertThat(question).isHidden();
+            rowAction(row, "Delete");
+            confirmDelete();
         });
+    }
+
+    private void confirmDelete() {
+        Locator dialog = page.getByRole(AriaRole.DIALOG).filter(new Locator.FilterOptions()
+                .setHasText(Pattern.compile("^Delete \\d+ rows?\\?")));
+        assertThat(dialog).isVisible();
+        Screenshots.screenshot("question");
+        dialog.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Delete")).click();
+        assertThat(dialog).isHidden();
     }
 
     /** Opens the history of the row containing the text. */
     public DataHistoryDialog openHistory(String row) {
         DataHistoryDialog dialog = new DataHistoryDialog(page);
         Screenshots.step("Open the history of the row " + row, () -> {
-            rowMenu(row, "Data history");
+            rowAction(row, "Data history");
             assertThat(dialog.dialog()).isVisible();
         });
         return dialog;
@@ -154,7 +197,7 @@ public final class ProjectPage {
     public Locator openDetails(String row) {
         Locator dialog = page.getByRole(AriaRole.DIALOG).filter(new Locator.FilterOptions().setHasText("Data details"));
         Screenshots.step("Open the details of the row " + row, () -> {
-            rowMenu(row, "Data details");
+            rowAction(row, "Data details");
             assertThat(dialog).isVisible();
         });
         return dialog;
@@ -164,8 +207,7 @@ public final class ProjectPage {
     public void select(String... rows) {
         Screenshots.step("Select the rows " + String.join(", ", rows), () -> {
             for (String row : rows) row(row).getByRole(AriaRole.CHECKBOX).check();
-            assertThat(main().getByRole(AriaRole.HEADING, new Locator.GetByRoleOptions()
-                    .setName(rows.length + " row(s) selected"))).isVisible();
+            assertThat(main().getByText(Pattern.compile("^" + rows.length + " rows? selected$"))).isVisible();
         });
     }
 
@@ -177,6 +219,15 @@ public final class ProjectPage {
     /** The message shown after an action (e.g. "Reserved 2 data row(s)"). */
     public Locator message() {
         return main().getByRole(AriaRole.ALERT);
+    }
+
+    /** Reserves (or releases) the row containing the text with its action and waits for the message. */
+    public void reserveRow(String row, boolean reserve) {
+        String action = reserve ? "Reserve" : "Release";
+        Screenshots.step(action + " the row " + row, () -> {
+            rowAction(row, action);
+            assertThat(message()).containsText(reserve ? "reserved" : "released");
+        });
     }
 
     /** Reserves (or releases) the selected rows and waits for the message. */
@@ -192,30 +243,20 @@ public final class ProjectPage {
     public void deleteSelected() {
         Screenshots.step("Delete the selected rows", () -> {
             selectionButton("Delete").click();
-            Locator dialog = page.getByRole(AriaRole.DIALOG).filter(new Locator.FilterOptions()
-                    .setHasText(Pattern.compile("^Delete \\d+ rows?\\?")));
-            assertThat(dialog).isVisible();
-            Screenshots.screenshot("question");
-            dialog.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Delete")).click();
-            assertThat(dialog).isHidden();
+            confirmDelete();
             assertThat(message()).isVisible();
         });
     }
 
     /** Sorts by the column (a click on its title: ascending, the next one descending). */
     public void sortBy(String column) {
-        // the sort label itself: the column title around it is the drag handle of the column (a click in its
-        // middle may miss the label)
-        Screenshots.step("Sort by " + column, () -> main().getByTestId("mtableheader-sortlabel")
-                .filter(new Locator.FilterOptions().setHasText(Pattern.compile("^" + column + "$"))).click());
+        Screenshots.step("Sort by " + column, () -> columnHeader(column).click());
     }
 
-    /** The texts of a column of the shown rows, from the top (the column by its position among the cells). */
-    public List<String> column(int index) {
-        // the data rows: with a checkbox in a cell (the header has it in a column header, the empty rows have none)
-        return main().getByRole(AriaRole.ROW).filter(new Locator.FilterOptions()
-                        .setHas(page.getByRole(AriaRole.CELL).getByRole(AriaRole.CHECKBOX)))
-                .all().stream().map(row -> row.getByRole(AriaRole.CELL).nth(index).innerText().strip()).toList();
+    /** The texts of a column of the shown rows, from the top. */
+    public List<String> column(String title) {
+        return main().locator("[role=row][data-id]").all().stream()
+                .map(row -> cell(row, title).innerText().strip()).toList();
     }
 
     /** Opens the dialog "Task execution" of the toolbar. */

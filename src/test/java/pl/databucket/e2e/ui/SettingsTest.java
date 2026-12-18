@@ -1,30 +1,38 @@
 package pl.databucket.e2e.ui;
 
+import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
+import com.microsoft.playwright.options.AriaRole;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import pl.databucket.e2e.client.Settings;
 import pl.databucket.e2e.model.Bucket;
+import pl.databucket.e2e.model.ColumnProperty;
 import pl.databucket.e2e.model.DataClass;
 import pl.databucket.e2e.model.DataEnum;
+import pl.databucket.e2e.model.Filter;
+import pl.databucket.e2e.model.FilterConfig;
 import pl.databucket.e2e.model.Group;
 import pl.databucket.e2e.model.ProjectUser;
 import pl.databucket.e2e.model.Svg;
 import pl.databucket.e2e.model.Tag;
-import pl.databucket.e2e.model.Team;
+import pl.databucket.e2e.pages.MasterDetailPage;
 import pl.databucket.e2e.pages.ProjectPage;
 import pl.databucket.e2e.pages.SettingsPage;
+import pl.databucket.e2e.support.ApiResponse;
 import pl.databucket.e2e.support.Area;
 import pl.databucket.e2e.support.DatabucketIcons;
 import pl.databucket.e2e.support.TestProject;
 import pl.databucket.e2e.support.UiSuite;
+import pl.databucket.e2e.support.UserKey;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
+import static pl.databucket.e2e.support.Call.call;
 import static pl.databucket.e2e.support.Json.obj;
 import static pl.databucket.e2e.support.UserKey.ADMIN;
 import static pl.databucket.e2e.support.UserKey.MEMBER;
@@ -52,29 +60,32 @@ class SettingsTest {
         return project.as(ADMIN).settings();
     }
 
-    private static SettingsPage open(TestProject project, Page page, String tab) {
+    private static MasterDetailPage open(TestProject project, Page page, String tab) {
         new ProjectPage(page).openAs(project, ADMIN, "/settings/" + tab.toLowerCase());
-        SettingsPage settings = new SettingsPage(page);
-        settings.waitUntilLoaded(tab);
-        return settings;
+        new SettingsPage(page).waitUntilLoaded(tab);
+        return new MasterDetailPage(page);
     }
 
     @Test
     void adds_changes_and_deletes_a_tag_of_a_bucket(TestProject project, Page page) {
-        SettingsPage ui = open(project, page, "Tags");
+        MasterDetailPage ui = open(project, page, "Tags");
 
-        ui.add(obj("Name", "urgent", "Description", "to do first"));
-        ui.select("Select buckets", BUCKET);
+        ui.add("Tags");
+        ui.fill(obj("Name", "urgent", "Description", "to do first"));
+        ui.openTab("Buckets");
+        ui.check(BUCKET, true);
         ui.save();
 
-        check("the row of urgent", () -> assertThat(ui.row("urgent")).containsText("to do first"));
+        check("urgent is in the list", () -> assertThat(ui.list("Tags")).containsText("urgent"));
         Tag tag = settings(project).tags().list().get(0);
         verifyAll(v -> v
                 .that("name", tag.name, "urgent")
                 .that("description", tag.description, "to do first")
                 .that("bucketsIds", tag.bucketsIds, Set.of(bucketId)));
 
-        ui.edit("urgent", obj("Description", "today"));
+        ui.edit();
+        ui.openTab("Details");
+        ui.fill(obj("Description", "today"));
         ui.save();
         verify("description", settings(project).tags().list().get(0).description, "today");
 
@@ -83,17 +94,62 @@ class SettingsTest {
     }
 
     @Test
-    void adds_a_bucket_with_history_and_the_filled_icon_of_Databucket(TestProject project, Page page) {
-        SettingsPage ui = open(project, page, "Buckets");
+    void the_right_button_opens_the_actions_of_an_item(TestProject project, Page page) {
+        project.quietly(ADMIN).post("/api/tags", call().body(obj("name", "urgent", "description", "to do first",
+                "bucketsIds", List.of(bucketId))).expect(201));
+        MasterDetailPage ui = open(project, page, "Tags");
 
-        ui.add(obj("Name", "customers", "Description", "our customers"));
+        verify("items", ui.menuOf("Tags", "urgent"), List.of("Edit", "Delete", "Copy Name"));
+        ui.chooseInMenu("Edit");
+        // the first field has the focus, not the menu
+        check("Name has the focus", () -> assertThat(ui.field("Name")).isFocused());
+        page.keyboard().press("End");
+        page.keyboard().type("-2");
+        ui.save();
+        verify("name", settings(project).tags().list().get(0).name, "urgent-2");
+
+        page.context().grantPermissions(List.of("clipboard-read", "clipboard-write"));
+        ui.menuOf("Tags", "urgent-2");
+        ui.chooseInMenu("Copy Name");
+        check("the message says it is copied", () -> assertThat(ui.message()).containsText("Name copied"));
+        verify("the clipboard", page.evaluate("navigator.clipboard.readText()"), "urgent-2");
+
+        ui.menuOf("Tags", "urgent-2");
+        ui.chooseInMenu("Delete");
+        check("the question", () -> assertThat(ui.details()).containsText("Delete the tag \"urgent-2\"?"));
+    }
+
+    @Test
+    void asks_before_another_page_when_there_are_changes(TestProject project, Page page) {
+        MasterDetailPage ui = open(project, page, "Groups");
+        SettingsPage pages = new SettingsPage(page);
+
+        ui.add("Groups");
+        ui.fill(obj("Short name", "SHOP"));
+        pages.click("Buckets");
+        check("the question", () -> assertThat(ui.question()).containsText("Discard the changes?"));
+        ui.answer("Keep editing");
+        check("what was typed is kept", () -> assertThat(ui.field("Short name")).hasValue("SHOP"));
+
+        pages.click("Buckets");
+        ui.answer("Discard");
+        check("the buckets are shown", () -> assertThat(ui.list("Buckets")).containsText(BUCKET));
+    }
+
+    @Test
+    void adds_a_bucket_with_history_and_the_filled_icon_of_Databucket(TestProject project, Page page) {
+        MasterDetailPage ui = open(project, page, "Buckets");
+
+        ui.add("Buckets");
+        ui.fill(obj("Name", "customers", "Description", "our customers"));
         ui.chooseIcon(DatabucketIcons.FILLED_NAME);
-        ui.check("Collect data history");
+        ui.checkField("History");
         ui.save();
 
-        check("the row of customers", () -> assertThat(ui.row("customers")).containsText("our customers"));
-        Bucket customers = settings(project).buckets().list().stream()
-                .filter(bucket -> bucket.name.equals("customers")).findFirst().orElseThrow();
+        verifyAll(v -> v
+                .check("customers is shown", () -> assertThat(ui.field("Description")).hasValue("our customers"))
+                .check("read-only until Edit", () -> assertThat(ui.field("Description")).not().isEditable()));
+        Bucket customers = bucket(project, "customers");
         verifyAll(v -> v
                 .that("description", customers.description, "our customers")
                 .that("history", customers.history, true)
@@ -101,28 +157,77 @@ class SettingsTest {
                 .that("icon.svg", customers.icon.svg, DatabucketIcons.FILLED));
     }
 
+    private static Bucket bucket(TestProject project, String name) {
+        return settings(project).buckets().list().stream().filter(bucket -> bucket.name.equals(name)).findFirst().orElseThrow();
+    }
+
+    @Test
+    void gives_access_to_a_bucket_by_a_role_and_a_user(TestProject project, Page page) {
+        MasterDetailPage ui = open(project, page, "Buckets");
+
+        ui.edit();
+        ui.openTab("Access");
+        ui.chooseOption("Role", "ADMIN or higher");
+        ui.check(project.user(MEMBER).username(), true);
+        ui.save();
+
+        verifyAll(v -> v
+                .check("one user", () -> assertThat(ui.details()).containsText("Users (1)"))
+                .check("the role", () -> assertThat(ui.combobox("Role")).hasValue("ADMIN or higher")));
+        ApiResponse saved = project.as(ADMIN).get("/api/buckets", call().expect(200));
+        verifyAll(v -> v
+                .that("one user", saved.<List<List<Object>>>path("usersIds").get(0).size(), 1)
+                .that("a role", saved.<List<Object>>path("roleId").get(0) != null, true));
+    }
+
+    @Test
+    void indexes_a_property_defined_in_the_bucket(TestProject project, Page page) {
+        MasterDetailPage ui = open(project, page, "Buckets");
+
+        ui.edit();
+        ui.openTab("Indexes");
+        ui.click("Properties to choose from");
+        ui.addRow(obj("Title", "Number", "Path", "$.number"));
+        ui.chooseInRow("Type", "Numeric");
+        ui.confirmRow();
+        ui.details().getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Indexes (0 of 5)")).click();
+        ui.addRow(obj());
+        ui.chooseInRow("Property", "Number");
+        ui.confirmRow();
+        ui.save();
+
+        check("the tab says one index", () -> assertThat(ui.tab("Indexes")).hasText("Indexes (1)"));
+        verify("indexedProperties", project.as(ADMIN).get("/api/buckets", call().expect(200)).<List<Object>>path("indexedProperties"),
+                List.of(List.of(Map.of("path", "$.number", "type", "number"))));
+    }
+
     @Test
     void deletes_a_bucket_after_typing_its_name(TestProject project, Page page) {
-        SettingsPage ui = open(project, page, "Buckets");
+        MasterDetailPage ui = open(project, page, "Buckets");
 
         ui.deleteBucket(BUCKET);
 
-        check("the row is gone", () -> assertThat(ui.row(BUCKET)).isHidden());
+        check("the bucket is gone", () -> assertThat(ui.list("Buckets")).not().containsText(BUCKET));
         verify("buckets", settings(project).buckets().list().size(), 0);
     }
 
     @Test
     void adds_an_enum_with_its_items(TestProject project, Page page) {
-        SettingsPage ui = open(project, page, "Enums");
+        MasterDetailPage ui = open(project, page, "Enums");
 
-        ui.add(obj("Name", "status", "Description", "order status"));
-        ui.openEditorDialog("Define items");
-        ui.add(obj("Value", "NEW", "Text", "New order"));
-        ui.save();
-        ui.add(obj("Value", "PAID", "Text", "Paid"));
-        ui.save();
-        check("2 items", () -> assertThat(ui.dialog()).containsText("2 items"));
-        ui.closeDialog();
+        ui.add("Enums");
+        ui.fill(obj("Name", "status", "Description", "order status"));
+        ui.saveItem().click();
+        check("an enum without items isn't saved", () -> assertThat(ui.message()).containsText("An enum needs at least one item."));
+
+        ui.addRow(obj("Value", "NEW", "Text", "New order"));
+        verifyAll(v -> v
+                .check("while a row is edited the enum can't be saved", () -> assertThat(ui.saveItem()).isDisabled())
+                .check("nor another tab opened", () -> assertThat(ui.tab("Details")).isDisabled()));
+        ui.confirmRow();
+        ui.addRow(obj("Value", "PAID", "Text", "Paid"));
+        ui.confirmRow();
+        check("2 items", () -> assertThat(ui.tab("Items")).hasText("Items (2)"));
         ui.save();
 
         DataEnum saved = settings(project).enums().list().get(0);
@@ -134,16 +239,16 @@ class SettingsTest {
 
     @Test
     void adds_a_class_with_properties(TestProject project, Page page) {
-        SettingsPage ui = open(project, page, "Classes");
+        MasterDetailPage ui = open(project, page, "Classes");
 
-        ui.add(obj("Name", "order", "Description", "an order"));
-        ui.openEditorDialog("Configure properties");
-        ui.add(obj("Title", "Status", "Path", "$.status"));
-        ui.save();
-        ui.add(obj("Title", "Number", "Path", "$.number"));
-        ui.choose("Type", "Numeric");
-        ui.save();
-        ui.closeDialog();
+        ui.add("Classes");
+        ui.fill(obj("Name", "order", "Description", "an order"));
+        ui.openTab("Properties");
+        ui.addRow(obj("Title", "Status", "Path", "$.status"));
+        ui.confirmRow();
+        ui.addRow(obj("Title", "Number", "Path", "$.number"));
+        ui.chooseInRow("Type", "Numeric");
+        ui.confirmRow();
         ui.save();
 
         DataClass saved = settings(project).classes().list().get(0);
@@ -155,29 +260,14 @@ class SettingsTest {
     }
 
     @Test
-    void adds_a_team_with_the_member(TestProject project, Page page) {
-        SettingsPage ui = open(project, page, "Teams");
-        String member = project.user(MEMBER).username();
-
-        ui.add(obj("Name", "QA", "Description", "testers"));
-        ui.select("Select users", member);
-        ui.save();
-
-        long memberId = settings(project).users().list().stream()
-                .filter(user -> user.username.equals(member)).map(user -> user.id).findFirst().orElseThrow();
-        Team team = settings(project).teams().list().get(0);
-        verifyAll(v -> v
-                .that("name", team.name, "QA")
-                .that("usersIds", team.usersIds, Set.of(memberId)));
-    }
-
-    @Test
     void adds_a_group_with_the_bucket(TestProject project, Page page) {
-        SettingsPage ui = open(project, page, "Groups");
+        MasterDetailPage ui = open(project, page, "Groups");
 
         // the name: 5 to 30 characters
-        ui.add(obj("Short name", "SHOP", "Name", "Online shop", "Description", "the shop buckets"));
-        ui.select("Select buckets", BUCKET);
+        ui.add("Groups");
+        ui.fill(obj("Short name", "SHOP", "Name", "Online shop", "Description", "the shop buckets"));
+        ui.openTab("Buckets");
+        ui.check(BUCKET, true);
         ui.save();
 
         Group group = settings(project).groups().list().get(0);
@@ -188,24 +278,24 @@ class SettingsTest {
     }
 
     @Test
-    @DisplayName("a group refused by the validation keeps what was typed (fixed in 3.26.2)")
     void a_refused_group_keeps_what_was_typed(TestProject project, Page page) {
-        SettingsPage ui = open(project, page, "Groups");
+        MasterDetailPage ui = open(project, page, "Groups");
 
-        ui.add(obj("Short name", "SHOP", "Name", "Shop", "Description", "the shop buckets"));
-        ui.select("Select buckets", BUCKET);
-        ui.trySave();
+        ui.add("Groups");
+        ui.fill(obj("Short name", "SHOP", "Name", "Shop", "Description", "the shop buckets"));
+        ui.openTab("Buckets");
+        ui.check(BUCKET, true);
+        ui.click("Save");
 
         verifyAll(v -> v
-                .check("the message: Item is not valid", () -> assertThat(ui.message()).containsText("Item is not valid"))
-                .check("the message names the rule", () -> assertThat(ui.message()).containsText("Name must be at least 5 characters long"))
+                .check("the field says the rule", () -> assertThat(ui.details()).containsText("At least 5 characters"))
                 .check("Short name kept", () -> assertThat(ui.field("Short name")).hasValue("SHOP"))
                 .check("Name kept", () -> assertThat(ui.field("Name")).hasValue("Shop"))
                 .check("Description kept", () -> assertThat(ui.field("Description")).hasValue("the shop buckets"))
-                .check("the bucket kept", () -> assertThat(ui.editorButton("Select buckets")).hasText("1"))
+                .check("the bucket kept", () -> assertThat(ui.tab("Buckets")).hasText("Buckets (1)"))
                 .that("nothing saved", settings(project).groups().list().size(), 0));
 
-        ui.change(obj("Name", "Online shop"));
+        ui.fill(obj("Name", "Online shop"));
         ui.save();
 
         Group group = settings(project).groups().list().get(0);
@@ -215,12 +305,101 @@ class SettingsTest {
     }
 
     @Test
-    void shows_the_icons_of_the_project_and_deletes_one(TestProject project, Page page) {
-        SettingsPage ui = open(project, page, "Icons");
-        verifyAll(v -> v
-                .check("databucket-outlined", () -> assertThat(ui.row(DatabucketIcons.OUTLINED_NAME)).isVisible())
-                .check("databucket-filled", () -> assertThat(ui.row(DatabucketIcons.FILLED_NAME)).isVisible()));
+    void changes_the_columns_and_duplicates_them(TestProject project, Page page) {
+        MasterDetailPage ui = open(project, page, "Columns");
+        int before = project.as(ADMIN).get("/api/columns", call().expect(200)).<List<Object>>path("id").size();
 
+        ui.list("Columns").getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Duplicate")).click();
+        check("the copy is in the list", () -> assertThat(ui.list("Columns").locator(".MuiDataGrid-row")).hasCount(before + 1));
+        ui.edit();
+        ui.fill(obj("Name", "short"));
+        ui.openTab("Columns");
+        int columns = ui.rows().count();
+        ui.rows().last().getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Delete")).click();
+        ui.confirmRow();
+        ui.save();
+
+        check("the tab says one column less", () -> assertThat(ui.tab("Columns")).hasText("Columns (" + (columns - 1) + ")"));
+        List<Map<String, Object>> saved = project.as(ADMIN).get("/api/columns", call().expect(200)).path("configuration");
+        verify("columns of the two", saved.stream().map(configuration -> ((List<?>) configuration.get("columns")).size()).sorted().toList(),
+                List.of(columns - 1, columns));
+    }
+
+    @Test
+    void adds_a_view_and_changes_its_features(TestProject project, Page page) {
+        MasterDetailPage ui = open(project, page, "Views");
+
+        ui.add("Views");
+        ui.fill(obj("Name", "short"));
+        ui.click("Save");
+        check("the columns are required", () -> assertThat(ui.details()).containsText("Required"));
+        String columns = project.as(ADMIN).get("/api/columns", call().expect(200)).<List<String>>path("name").get(0);
+        ui.chooseOption("Columns", columns);
+        ui.openTab("Features");
+        ui.check("History", true);
+        ui.openTab("Buckets");
+        ui.check(BUCKET, true);
+        ui.save();
+
+        verifyAll(v -> v
+                .check("one bucket", () -> assertThat(ui.tab("Buckets")).hasText("Buckets (1)"))
+                .that("the view is saved", project.as(ADMIN).get("/api/views", call().expect(200)).<List<String>>path("name").contains("short"), true));
+    }
+
+    @Test
+    void adds_a_rule_to_a_filter(TestProject project, Page page) {
+        project.quietly(ADMIN).settings().filters().create(new Filter().name("status used")
+                .configuration(new FilterConfig().properties(List.of(new ColumnProperty().path("$.status").title("Status").type("string").uuid("u-status")))
+                        .logic(Map.of("==", List.of(Map.of("var", "prop.$*status"), "used")))));
+        MasterDetailPage ui = open(project, page, "Filters");
+
+        ui.edit();
+        ui.openTab("Rules");
+        check("the rule is shown", () -> assertThat(ui.details()).containsText("$.status = 'used'"));
+        check("nothing to save yet", () -> assertThat(ui.saveItem()).isDisabled());
+        ui.details().locator(".rule--value input").fill("paid");
+        ui.save();
+
+        check("the new rule is shown", () -> assertThat(ui.details()).containsText("$.status = 'paid'"));
+        verify("the logic has the new value", project.as(ADMIN).get("/api/filters", call().expect(200))
+                .<List<Map<String, Object>>>path("configuration").get(0).get("logic").toString().contains("paid"), true);
+    }
+
+    @Test
+    void adds_a_task_that_modifies_a_property(TestProject project, Page page) {
+        MasterDetailPage ui = open(project, page, "Tasks");
+
+        ui.add("Tasks");
+        ui.fill(obj("Name", "mark used"));
+        ui.openTab("Properties");
+        ui.addRow(obj("Title", "Status", "Path", "$.status"));
+        ui.confirmRow();
+        ui.openTab("Action");
+        ui.details().getByRole(AriaRole.RADIO, new Locator.GetByRoleOptions().setName("Modify data")).check();
+        ui.addRow(obj());
+        ui.chooseInRow("Property", "Status");
+        ui.editedRow().getByRole(AriaRole.TEXTBOX).last().fill("used");
+        ui.confirmRow();
+        ui.save();
+
+        verifyAll(v -> v
+                .check("the action is shown", () -> assertThat(ui.details()).containsText("Modify data"))
+                .check("the value is shown", () -> assertThat(ui.rows()).containsText("used")));
+        Object actions = project.as(ADMIN).get("/api/tasks", call().expect(200))
+                .<List<Map<String, Object>>>path("configuration").get(0).get("actions");
+        verifyAll(v -> v
+                .that("type", ((Map<?, ?>) actions).get("type"), "modify")
+                .that("one property", ((List<?>) ((Map<?, ?>) actions).get("properties")).size(), 1));
+    }
+
+    @Test
+    void shows_the_icons_of_the_project_and_deletes_one(TestProject project, Page page) {
+        MasterDetailPage ui = open(project, page, "Icons");
+        verifyAll(v -> v
+                .check("databucket-outlined", () -> assertThat(ui.list("Icons")).containsText(DatabucketIcons.OUTLINED_NAME))
+                .check("databucket-filled", () -> assertThat(ui.list("Icons")).containsText(DatabucketIcons.FILLED_NAME)));
+
+        ui.choose("Icons", DatabucketIcons.FILLED_NAME);
         ui.delete(DatabucketIcons.FILLED_NAME);
 
         verify("icons", settings(project).icons().list().stream().map((Svg icon) -> icon.name).toList(),
@@ -229,14 +408,14 @@ class SettingsTest {
 
     @Test
     void lists_the_users_of_the_project_with_their_roles(TestProject project, Page page) {
-        SettingsPage ui = open(project, page, "Users");
+        MasterDetailPage ui = open(project, page, "Users");
 
-        verifyAll(v -> {
-            for (var key : pl.databucket.e2e.support.UserKey.values())
-                v.check(key.key() + ": " + project.user(key).role().name(), () -> assertThat(ui.row(project.user(key).username()))
-                        .containsText(project.user(key).role().name()));
-        });
+        for (UserKey key : UserKey.values()) {
+            ui.choose("Users", project.user(key).username());
+            check(key.key() + ": " + project.user(key).role().name(), () -> assertThat(ui.details())
+                    .containsText(project.user(key).role().name()));
+        }
         List<ProjectUser> users = settings(project).users().list();
-        verify("users", users.size(), pl.databucket.e2e.support.UserKey.values().length);
+        verify("users", users.size(), UserKey.values().length);
     }
 }

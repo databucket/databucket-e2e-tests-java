@@ -1,26 +1,33 @@
 package pl.databucket.e2e.ui;
 
+import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
+import com.microsoft.playwright.options.AriaRole;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import pl.databucket.e2e.pages.ProjectPage;
 import pl.databucket.e2e.support.Api;
 import pl.databucket.e2e.support.ApiResponse;
+import pl.databucket.e2e.support.Role;
+import pl.databucket.e2e.support.Screenshots;
 import pl.databucket.e2e.support.TestProject;
 import pl.databucket.e2e.support.Area;
 import pl.databucket.e2e.support.UiSuite;
 
 import java.util.List;
+import java.util.Map;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThat;
 import static pl.databucket.e2e.support.Call.call;
 import static pl.databucket.e2e.support.Json.arr;
 import static pl.databucket.e2e.support.Json.obj;
+import static pl.databucket.e2e.support.UserKey.ADMIN;
 import static pl.databucket.e2e.support.UserKey.MEMBER;
 import static pl.databucket.e2e.support.UserKey.ROBOT;
 import static pl.databucket.e2e.support.Verify.check;
+import static pl.databucket.e2e.support.Verify.verify;
 import static pl.databucket.e2e.support.Verify.verifyAll;
 
 @UiSuite
@@ -51,7 +58,7 @@ class BucketDataGridTest {
         verifyAll(v -> v
                 .check("Alice: NEW", () -> assertThat(ui.row("Alice")).containsText("NEW"))
                 .check("Bob: PAID", () -> assertThat(ui.row("Bob")).containsText("PAID"))
-                .check("pagination: 1-3 of 3", () -> assertThat(ui.pagination()).hasText("1-3 of 3")));
+                .check("pagination: 1-3 of 3", () -> assertThat(ui.pagination()).hasText("1–3 of 3")));
     }
 
     @Test
@@ -63,7 +70,7 @@ class BucketDataGridTest {
         ui.search("Bob");
 
         verifyAll(v -> v
-                .check("pagination: 1-1 of 1", () -> assertThat(ui.pagination()).hasText("1-1 of 1"))
+                .check("pagination: 1-1 of 1", () -> assertThat(ui.pagination()).hasText("1–1 of 1"))
                 .check("Bob is shown", () -> assertThat(ui.row("Bob")).isVisible())
                 .check("Alice is hidden", () -> assertThat(ui.row("Alice")).isHidden()));
     }
@@ -78,7 +85,7 @@ class BucketDataGridTest {
 
         verifyAll(v -> v
                 .check("Dave is shown", () -> assertThat(ui.row("Dave")).isVisible())
-                .check("pagination: 1-4 of 4", () -> assertThat(ui.pagination()).hasText("1-4 of 4")));
+                .check("pagination: 1-4 of 4", () -> assertThat(ui.pagination()).hasText("1–4 of 4")));
         Api member = project.as(MEMBER);
         ApiResponse found = member.post("/api/bucket/" + BUCKET + "/get?limit=10", call()
                 .body(obj("logic", obj("==", arr(obj("var", "$.customer"), "Dave"))))
@@ -88,5 +95,141 @@ class BucketDataGridTest {
                 .that("data[0].properties.customer", found.<String>path("data[0].properties.customer"), "Dave")
                 .that("data[0].properties.status", found.<String>path("data[0].properties.status"), "NEW")
                 .that("data[0].createdBy", found.<String>path("data[0].createdBy"), project.user(MEMBER).username()));
+    }
+
+    @Test
+    void a_view_is_chosen_with_its_name_in_the_toolbar(TestProject project, Page page) {
+        long bucketId = project.createBucket("parcels");
+        project.createView(bucketId, "all parcels", obj("customer", "Customer"));
+        long toShip = project.createView(bucketId, "to ship", obj("status", "Status"));
+        Api admin = project.quietly(ADMIN);
+        Map<String, Object> view = admin.get("/api/views", call().expect(200)).<List<Map<String, Object>>>path("")
+                .stream().filter(item -> ((Number) item.get("id")).longValue() == toShip).findFirst().orElseThrow();
+        view.put("description", "Paid, not sent yet");
+        // 15: a feature removed with the old table, still stored in views
+        view.put("featuresIds", List.of(1, 2, 15));
+        admin.put("/api/views", call().body(view).expect(200));
+        ProjectPage ui = new ProjectPage(page);
+        ui.openAs(project, MEMBER);
+        ui.openBucket("parcels");
+        Locator button = ui.main().locator("button[aria-haspopup=menu]").filter(new Locator.FilterOptions().setHasText("all parcels"));
+
+        Screenshots.step("Open the menu of the views", () -> {
+            button.click();
+            assertThat(page.getByRole(AriaRole.MENUITEM)).hasText(new String[]{"all parcels", "to ship"});
+            page.getByRole(AriaRole.MENUITEM).last().hover();
+            assertThat(page.getByRole(AriaRole.TOOLTIP)).hasText("Paid, not sent yet");
+            Screenshots.screenshot("views");
+        });
+        Screenshots.step("Choose to ship", () ->
+                page.getByRole(AriaRole.MENUITEM, new Page.GetByRoleOptions().setName("to ship")).click());
+
+        verifyAll(v -> v
+                .check("the name of the view", () -> assertThat(ui.main().locator("button[aria-haspopup=menu]")
+                        .filter(new Locator.FilterOptions().setHasText("to ship"))).isVisible())
+                .check("the toolbar is as high as in Settings", () -> assertThat(ui.main().locator("button[aria-haspopup=menu]")
+                        .locator("xpath=../../..")).hasCSS("height", "52px"))
+                .check("its column", () -> assertThat(page.getByRole(AriaRole.COLUMNHEADER, new Page.GetByRoleOptions()
+                        .setName("Status"))).isVisible()));
+    }
+
+    @Test
+    void the_line_under_the_group_meets_the_top_of_the_table(TestProject project, Page page) {
+        long bucketId = project.createBucket("parcels");
+        project.createView(bucketId, "all parcels", obj("customer", "Customer"));
+        project.quietly(ADMIN).post("/api/groups", call().body(obj("name", "Shipping", "shortName", "SHP",
+                "bucketsIds", List.of(bucketId), "roleId", Role.AGENT.id)).expect(201));
+        ProjectPage ui = new ProjectPage(page);
+        ui.openAs(project, MEMBER);
+        ui.openBucket("parcels");
+
+        for (String panel : new String[]{"closed", "open"}) {
+            if (panel.equals("open"))
+                Screenshots.step("Open the left panel", () -> page.getByLabel("open drawer").click());
+            Locator line = page.locator("div:has(> ul > [aria-controls=groups-menu]) > hr");
+            assertThat(line).isVisible();
+            verify(panel + " panel: from the line to the top of the table (px)",
+                    Math.round(bottom(line) - page.locator(".MuiDataGrid-root").boundingBox().y), 0L);
+        }
+    }
+
+    private static double bottom(Locator locator) {
+        var box = locator.boundingBox();
+        return box.y + box.height;
+    }
+
+    @Test
+    void few_columns_fill_the_table(TestProject project, Page page) {
+        long bucketId = project.createBucket("parcels");
+        project.createView(bucketId, "all parcels", obj("customer", "Customer"));
+        ProjectPage ui = new ProjectPage(page);
+        ui.openAs(project, MEMBER);
+        ui.openBucket("parcels");
+        Locator last = page.getByRole(AriaRole.COLUMNHEADER).last();
+        assertThat(last).hasText("Modified at");
+        Locator grid = page.getByRole(AriaRole.GRID);
+
+        check("the last column ends at the edge of the table", () -> page.waitForCondition(() -> {
+            double gap = right(grid) - right(last);
+            return gap >= 0 && gap < 10;
+        }));
+        verify("the id stays narrow", page.locator("[role=columnheader][data-field=Id]")
+                .boundingBox().width < 120, true);
+        page.setViewportSize(1000, 700);
+        check("also in a narrower window", () -> page.waitForCondition(() -> {
+            double gap = right(grid) - right(last);
+            return gap >= 0 && gap < 10;
+        }));
+        Screenshots.step("In a window too narrow the columns keep their widths and the table scrolls", () -> {
+            page.setViewportSize(500, 700);
+            page.waitForCondition(() -> right(last) > right(grid));
+        });
+    }
+
+    @Test
+    void columns_are_moved_by_dragging_and_with_the_keyboard(TestProject project, Page page) {
+        long bucketId = project.createBucket("parcels");
+        project.createView(bucketId, "all parcels", obj("customer", "Customer"));
+        ProjectPage ui = new ProjectPage(page);
+        ui.openAs(project, MEMBER);
+        ui.openBucket("parcels");
+        page.getByLabel("Show columns").click();
+
+        Screenshots.step("Drag Customer onto Reserved", () -> {
+            Locator customer = page.getByRole(AriaRole.MENUITEM).filter(new Locator.FilterOptions().setHasText("Customer"));
+            customer.hover();
+            page.mouse().down();
+            page.getByRole(AriaRole.MENUITEM).filter(new Locator.FilterOptions().setHasText("Owner")).hover();
+            page.getByRole(AriaRole.MENUITEM).filter(new Locator.FilterOptions().setHasText("Reserved")).hover();
+            Screenshots.screenshot("dragging");
+            page.mouse().up();
+        });
+        check("Customer is before Reserved", () -> assertThat(headers(page))
+                .hasText(new String[]{"Id", "Customer", "Reserved", "Owner", "Modified at"}));
+
+        Screenshots.step("Alt + arrow down on Customer", () -> page.getByRole(AriaRole.MENUITEM)
+                .filter(new Locator.FilterOptions().setHasText("Customer")).press("Alt+ArrowDown"));
+        check("Customer is after Reserved", () -> assertThat(headers(page))
+                .hasText(new String[]{"Id", "Reserved", "Customer", "Owner", "Modified at"}));
+
+        Screenshots.step("Hide Owner with a click", () -> page.getByRole(AriaRole.MENUITEM)
+                .filter(new Locator.FilterOptions().setHasText("Owner")).click());
+        check("without Owner", () -> assertThat(headers(page))
+                .hasText(new String[]{"Id", "Reserved", "Customer", "Modified at"}));
+
+        Screenshots.step("Reset columns", () -> page.getByText("Reset columns").click());
+        check("the columns of the view", () -> assertThat(headers(page))
+                .hasText(new String[]{"Id", "Reserved", "Owner", "Customer", "Modified at"}));
+    }
+
+    // the titles of the data columns (not of the checkboxes), also under an open menu
+    private static Locator headers(Page page) {
+        return page.locator("[role=columnheader]:not([data-field=__check__])");
+    }
+
+    private static double right(Locator locator) {
+        // a column far out of view isn't on the page at all
+        var box = locator.boundingBox();
+        return box == null ? Double.MAX_VALUE : box.x + box.width;
     }
 }

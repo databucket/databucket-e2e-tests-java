@@ -41,9 +41,9 @@ public final class GenerateDataDialog {
         return generator(path).locator("td").nth(3).locator("input").first();
     }
 
-    /** The preview table (the second table of the dialog). */
+    /** The preview: a data grid (the generators are a plain table). */
     public Locator preview() {
-        return dialog().getByRole(AriaRole.TABLE).nth(1);
+        return dialog().getByRole(AriaRole.GRID);
     }
 
     public Locator rows() {

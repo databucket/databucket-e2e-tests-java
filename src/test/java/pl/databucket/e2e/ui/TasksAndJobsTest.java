@@ -1,6 +1,5 @@
 package pl.databucket.e2e.ui;
 
-import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -15,7 +14,9 @@ import pl.databucket.e2e.model.FilterConfig;
 import pl.databucket.e2e.model.Task;
 import pl.databucket.e2e.model.TaskConfig;
 import pl.databucket.e2e.pages.JobsPage;
+import pl.databucket.e2e.pages.MasterDetailPage;
 import pl.databucket.e2e.pages.ProjectPage;
+import pl.databucket.e2e.pages.SettingsPage;
 import pl.databucket.e2e.pages.TaskExecutionDialog;
 import pl.databucket.e2e.support.ApiResponse;
 import pl.databucket.e2e.support.Area;
@@ -32,6 +33,7 @@ import static pl.databucket.e2e.support.Json.obj;
 import static pl.databucket.e2e.support.UserKey.ADMIN;
 import static pl.databucket.e2e.support.UserKey.MEMBER;
 import static pl.databucket.e2e.support.UserKey.ROBOT;
+import static pl.databucket.e2e.support.Verify.check;
 import static pl.databucket.e2e.support.Verify.verify;
 import static pl.databucket.e2e.support.Verify.verifyAll;
 
@@ -123,28 +125,35 @@ class TasksAndJobsTest {
     @DisplayName("Jobs")
     class Jobs {
 
+        private static final String JOBS = "Jobs";
+
         private long job(TestProject project, String name, String keyword) {
             return project.quietly(ADMIN).post("/api/task-schedules", call().body(obj(
                     "name", name, "taskId", task.id, "bucketId", bucketId, "cron", "", "keyword", keyword,
                     "timeZone", "UTC", "enabled", true)).expect(201)).<Number>path("id").longValue();
         }
 
-        private JobsPage open(TestProject project, Page page) {
+        private MasterDetailPage open(TestProject project, Page page) {
             new ProjectPage(page).openAs(project, ADMIN, "/settings/jobs");
-            JobsPage jobs = new JobsPage(page);
-            assertThat(jobs.heading()).isVisible();
-            return jobs;
+            new SettingsPage(page).waitUntilLoaded(JOBS);
+            return new MasterDetailPage(page);
         }
 
         @Test
         void adds_a_job_with_a_keyword_and_no_cron(TestProject project, Page page) {
-            JobsPage jobs = open(project, page);
+            MasterDetailPage ui = open(project, page);
 
-            jobs.addJob("clean orders", TASK, BUCKET, "DEV cleaning");
+            ui.add(JOBS);
+            ui.fill(obj("Name", "clean orders"));
+            ui.chooseOption("Task", TASK);
+            ui.chooseOption("Bucket", BUCKET);
+            ui.combobox("Keyword").fill("DEV cleaning");
+            ui.save();
 
             verifyAll(v -> v
-                    .check("the row shows the task", () -> assertThat(jobs.job("clean orders")).containsText(TASK))
-                    .check("the row shows the keyword", () -> assertThat(jobs.job("clean orders")).containsText("DEV cleaning")));
+                    .check("the job is in the list", () -> assertThat(ui.list(JOBS)).containsText("clean orders"))
+                    .check("the details show the task", () -> assertThat(ui.combobox("Task")).hasValue(TASK))
+                    .check("the details show the keyword", () -> assertThat(ui.combobox("Keyword")).hasValue("DEV cleaning")));
             ApiResponse saved = project.as(ADMIN).get("/api/task-schedules", call().expect(200));
             verifyAll(v -> v
                     .that("name", saved.<List<String>>path("name"), List.of("clean orders"))
@@ -155,30 +164,53 @@ class TasksAndJobsTest {
         }
 
         @Test
+        void rules_of_a_job_are_edited_as_json_and_in_the_builder(TestProject project, Page page) {
+            job(project, "clean orders", null);
+            MasterDetailPage ui = open(project, page);
+
+            ui.edit();
+            ui.openTab("Rules");
+            ui.click("JSON");
+            ui.field("Rules as JSON").fill("[[\"id\", \"<\"");
+            ui.saveItem().click();
+            check("not valid JSON isn't saved", () -> assertThat(ui.message()).containsText("Not valid JSON"));
+
+            ui.field("Rules as JSON").fill("[[\"id\", \"<\", 100]]");
+            ui.click("Builder");
+            check("the builder shows the rule", () -> assertThat(ui.details().locator(".rule")).hasCount(1));
+            ui.save();
+
+            check("the tab says one rule", () -> assertThat(ui.tab("Rules")).hasText("Rules (1)"));
+            verify("rules", project.as(ADMIN).get("/api/task-schedules", call().expect(200)).<List<Object>>path("rules"),
+                    List.of(List.of(List.of("id", "<", 100))));
+        }
+
+        @Test
         void runs_a_job_and_shows_its_execution(TestProject project, Page page) {
             job(project, "clean orders", null);
-            JobsPage jobs = open(project, page);
+            MasterDetailPage ui = open(project, page);
+            JobsPage jobs = new JobsPage(page);
 
-            jobs.run("clean orders");
+            ui.click("Run");
 
             verifyAll(v -> v
                     .check("the message", () -> assertThat(jobs.message()).containsText("\"clean orders\" has run"))
                     .check("the message says 2 rows removed", () -> assertThat(jobs.message()).containsText("Removed 2 data row(s)"))
-                    .check("Last run: 2 rows", () -> assertThat(jobs.job("clean orders")).containsText("(2)")));
+                    .check("Last run: 2 rows", () -> assertThat(ui.details()).containsText("(2)")));
             verify("numbers left", numbersLeft(project), List.of(3));
 
-            Locator executions = jobs.openExecutions("clean orders");
+            ui.openTab("Executions");
             verifyAll(v -> v
-                    .check("one execution", () -> assertThat(executions.getByRole(com.microsoft.playwright.options.AriaRole.ROW)
-                            .filter(new Locator.FilterOptions().setHasText("Removed 2 data row(s)"))).hasCount(1))
-                    .check("trigger Run, by the admin, OK", () -> assertThat(executions).containsText(
+                    .check("one execution", () -> assertThat(ui.row("Removed 2 data row(s)")).hasCount(1))
+                    .check("trigger Run, by the admin, OK", () -> assertThat(ui.details()).containsText(
                             "Run" + project.user(ADMIN).username() + "OK")));
         }
 
         @Test
         void runs_the_jobs_of_a_keyword_after_a_preview(TestProject project, Page page) {
             job(project, "clean orders", "DEV cleaning");
-            JobsPage jobs = open(project, page);
+            open(project, page);
+            JobsPage jobs = new JobsPage(page);
 
             jobs.openRunKeyword("DEV cleaning");
             jobs.keywordButton("Preview");
