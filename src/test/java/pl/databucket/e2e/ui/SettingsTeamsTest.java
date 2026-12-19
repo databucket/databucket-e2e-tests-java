@@ -141,7 +141,7 @@ class SettingsTeamsTest {
         ui.click("Save");
 
         verifyAll(v -> v
-                .check("the tab with the mistake is opened", () -> assertThat(ui.tab("Details")).hasAttribute("aria-selected", "true"))
+                .check("the details with the mistake are shown", () -> assertThat(ui.tab("Details")).isVisible())
                 .check("the field says what is wrong", () -> assertThat(ui.details()).containsText("Required"))
                 .that("nothing saved", settings(project).teams().list().size(), 0));
 

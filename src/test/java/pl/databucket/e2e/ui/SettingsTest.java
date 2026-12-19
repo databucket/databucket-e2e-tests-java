@@ -20,6 +20,7 @@ import pl.databucket.e2e.model.Tag;
 import pl.databucket.e2e.pages.MasterDetailPage;
 import pl.databucket.e2e.pages.ProjectPage;
 import pl.databucket.e2e.pages.SettingsPage;
+import pl.databucket.e2e.support.Screenshots;
 import pl.databucket.e2e.support.ApiResponse;
 import pl.databucket.e2e.support.Area;
 import pl.databucket.e2e.support.DatabucketIcons;
@@ -222,8 +223,7 @@ class SettingsTest {
 
         ui.addRow(obj("Value", "NEW", "Text", "New order"));
         verifyAll(v -> v
-                .check("while a row is edited the enum can't be saved", () -> assertThat(ui.saveItem()).isDisabled())
-                .check("nor another tab opened", () -> assertThat(ui.tab("Details")).isDisabled()));
+                .check("while a row is edited the enum can't be saved", () -> assertThat(ui.saveItem()).isDisabled()));
         ui.confirmRow();
         ui.addRow(obj("Value", "PAID", "Text", "Paid"));
         ui.confirmRow();
@@ -257,6 +257,31 @@ class SettingsTest {
                 .that("configuration", saved.configuration, List.of(
                         Map.of("title", "Status", "path", "$.status", "type", "string"),
                         Map.of("title", "Number", "path", "$.number", "type", "numeric"))));
+    }
+
+    @Test
+    @DisplayName("a property with a wrong path is refused with a message, the row stays edited")
+    void a_property_path_is_checked(TestProject project, Page page) {
+        MasterDetailPage ui = open(project, page, "Classes");
+
+        ui.add("Classes");
+        ui.fill(obj("Name", "order"));
+        ui.openTab("Properties");
+        ui.addRow(obj("Title", "Status", "Path", "status"));
+        Screenshots.step("Save the row", () -> ui.editedRow().getByRole(AriaRole.BUTTON,
+                new Locator.GetByRoleOptions().setName("Save")).click());
+
+        verifyAll(v -> v
+                .check("the message says how a path looks", () -> assertThat(ui.message()).containsText("The path must be like $.a.b"))
+                .check("the row is still edited", () -> assertThat(ui.editedRow()).isVisible()));
+
+        Screenshots.step("Path: $.status", () -> ui.editedRow().getByRole(AriaRole.TEXTBOX,
+                new Locator.GetByRoleOptions().setName("Path").setExact(true)).fill("$.status"));
+        ui.confirmRow();
+        ui.save();
+
+        DataClass saved = settings(project).classes().list().get(0);
+        verify("configuration", saved.configuration, List.of(Map.of("title", "Status", "path", "$.status", "type", "string")));
     }
 
     @Test
@@ -390,6 +415,78 @@ class SettingsTest {
         verifyAll(v -> v
                 .that("type", ((Map<?, ?>) actions).get("type"), "modify")
                 .that("one property", ((List<?>) ((Map<?, ?>) actions).get("properties")).size(), 1));
+    }
+
+    @Test
+    @DisplayName("a task that reserves data: the same controls without editing, greyed out")
+    void adds_a_task_that_reserves_data(TestProject project, Page page) {
+        MasterDetailPage ui = open(project, page, "Tasks");
+
+        ui.add("Tasks");
+        ui.fill(obj("Name", "take three"));
+        ui.openTab("Action");
+        ui.details().getByRole(AriaRole.RADIO, new Locator.GetByRoleOptions().setName("Reserve data")).check();
+        Screenshots.step("Number of data rows: 3", () -> ui.details().getByRole(AriaRole.SPINBUTTON,
+                new Locator.GetByRoleOptions().setName("Number of data rows")).fill("3"));
+        ui.details().getByRole(AriaRole.CHECKBOX, new Locator.GetByRoleOptions().setName("Random data rows")).check();
+        ui.save();
+
+        Locator remove = ui.details().getByRole(AriaRole.RADIO, new Locator.GetByRoleOptions().setName("Remove data"));
+        verifyAll(v -> v
+                .check("Reserve data still chosen", () -> assertThat(ui.details().getByRole(AriaRole.RADIO,
+                        new Locator.GetByRoleOptions().setName("Reserve data"))).isChecked())
+                .check("the owner: the user who runs it", () -> assertThat(ui.details()).containsText("The user who runs the task"))
+                .check("the controls are greyed out", () -> assertThat(remove).isDisabled())
+                .check("the number too", () -> assertThat(ui.details().getByRole(AriaRole.SPINBUTTON,
+                        new Locator.GetByRoleOptions().setName("Number of data rows"))).isDisabled()));
+        Screenshots.step("Click Remove data without editing", () -> remove.click(new Locator.ClickOptions().setForce(true)));
+        check("still Reserve data", () -> assertThat(remove).not().isChecked());
+
+        Map<?, ?> actions = (Map<?, ?>) project.as(ADMIN).get("/api/tasks", call().expect(200))
+                .<List<Map<String, Object>>>path("configuration").get(0).get("actions");
+        verifyAll(v -> v
+                .that("type", actions.get("type"), "reserve")
+                .that("number", actions.get("number"), 3)
+                .that("random", actions.get("random"), true)
+                .that("username: who runs it", actions.get("username"), null));
+    }
+
+    @Test
+    @DisplayName("Duplicate of a bucket: a new bucket with its settings, named -copy, without the data")
+    void duplicates_a_bucket(TestProject project, Page page) {
+        Group group = settings(project).groups().create(new Group().name("Online shop").shortName("SHOP").bucketsIds(Set.of(bucketId)));
+        MasterDetailPage ui = open(project, page, "Buckets");
+
+        ui.choose("Buckets", BUCKET);
+        ui.list("Buckets").getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Duplicate")).click();
+        check("the copy is in the list", () -> assertThat(ui.list("Buckets").getByRole(AriaRole.GRIDCELL,
+                new Locator.GetByRoleOptions().setName(MasterDetailPage.listName(BUCKET + "-copy")))).isVisible());
+
+        Bucket original = settings(project).buckets().list().stream().filter(b -> b.name.equals(BUCKET)).findFirst().orElseThrow();
+        Bucket copy = settings(project).buckets().list().stream().filter(b -> b.name.equals(BUCKET + "-copy")).findFirst().orElseThrow();
+        verifyAll(v -> v
+                .that("class", copy.classId, original.classId)
+                .that("groups", copy.groupsIds, Set.of(group.id))
+                .that("history", copy.history, original.history)
+                .that("no data", project.as(ADMIN).post("/api/bucket/" + copy.name + "/get", call().body(obj()).expect(200))
+                        .<List<Object>>path("data").size(), 0));
+    }
+
+    @Test
+    @DisplayName("Duplicate of a group: the same short name and buckets, the name with copy")
+    void duplicates_a_group(TestProject project, Page page) {
+        settings(project).groups().create(new Group().name("Online shop").shortName("SHOP").bucketsIds(Set.of(bucketId)));
+        MasterDetailPage ui = open(project, page, "Groups");
+
+        ui.choose("Groups", "Online shop");
+        ui.list("Groups").getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Duplicate")).click();
+        check("the copy is in the list", () -> assertThat(ui.list("Groups").getByRole(AriaRole.GRIDCELL,
+                new Locator.GetByRoleOptions().setName(MasterDetailPage.listName("Online shop copy")))).isVisible());
+
+        Group copy = settings(project).groups().list().stream().filter(g -> "Online shop copy".equals(g.name)).findFirst().orElseThrow();
+        verifyAll(v -> v
+                .that("shortName", copy.shortName, "SHOP")
+                .that("bucketsIds", copy.bucketsIds, Set.of(bucketId)));
     }
 
     @Test

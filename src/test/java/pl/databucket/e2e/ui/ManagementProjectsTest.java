@@ -39,7 +39,7 @@ class ManagementProjectsTest {
     }
 
     private static Locator menuItem(Page page, TestProject project) {
-        return page.getByRole(AriaRole.MENUITEM, new Page.GetByRoleOptions().setName(project.name()).setExact(true));
+        return page.getByRole(AriaRole.MENUITEM, new Page.GetByRoleOptions().setName(MasterDetailPage.listName(project.name())));
     }
 
     private static MasterDetailPage openProjects(Page page, TestProject project) {
@@ -49,7 +49,8 @@ class ManagementProjectsTest {
             // not the tab of the chosen user with its projects
             page.getByRole(AriaRole.TAB, new Page.GetByRoleOptions().setName("Projects").setExact(true)).click();
             assertThat(panel.list("Projects")).isVisible();
-            assertThat(panel.details().getByRole(AriaRole.TAB).first()).isVisible();
+            // the chosen project: Details and Users side by side, no tabs
+            assertThat(panel.details().locator("h3").first()).isVisible();
         });
         return panel;
     }
@@ -112,7 +113,7 @@ class ManagementProjectsTest {
     void the_dataset_menu_opens_from_the_menu_of_a_project(TestProject project, Page page) {
         Locator list = openProjects(page, project).list("Projects");
         list.getByPlaceholder("Search").fill(project.name());
-        Locator cell = list.getByRole(AriaRole.GRIDCELL, new Locator.GetByRoleOptions().setName(project.name()).setExact(true));
+        Locator cell = list.getByRole(AriaRole.GRIDCELL, new Locator.GetByRoleOptions().setName(MasterDetailPage.listName(project.name())));
 
         assertThat(cell).isVisible();
         // now: with a menu open the rest of the page is hidden from the roles

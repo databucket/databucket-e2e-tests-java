@@ -17,6 +17,8 @@ import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertTha
  */
 public final class MasterDetailPage {
 
+    private static final java.util.regex.Pattern EDITING = java.util.regex.Pattern.compile("MuiDataGrid-cell--editing");
+
     private final Page page;
 
     public MasterDetailPage(Page page) {
@@ -51,10 +53,21 @@ public final class MasterDetailPage {
         return details().getByRole(AriaRole.TEXTBOX, new Locator.GetByRoleOptions().setName(name).setExact(true));
     }
 
-    /** A tab by its name; the number after it is a part of its text ("Users (2)"). */
+    /**
+     * A tab by its name; the number after it is a part of its text ("Users (2)"). On a page with the tabs side by side
+     * (Enums, Classes, Teams, Users of the project): the title of the panel.
+     */
     public Locator tab(String name) {
-        return details().getByRole(AriaRole.TAB, new Locator.GetByRoleOptions().setName(name));
+        return details().getByRole(AriaRole.TAB, new Locator.GetByRoleOptions().setName(name))
+                .or(panelTitle(name));
     }
+
+    private Locator panelTitle(String name) {
+        // the title of a panel: "Items (4)", h4 in a combined one (Available in); the name of the item over the panels is a heading too
+        return details().locator("h3, h4").filter(new Locator.FilterOptions()
+                .setHasText(java.util.regex.Pattern.compile("^" + name.replaceAll("[^\\w ]", "\\\\$0") + "( \\(\\d+\\))?$", java.util.regex.Pattern.CASE_INSENSITIVE)));
+    }
+
 
     public Locator question() {
         return page.getByRole(AriaRole.DIALOG);
@@ -66,13 +79,39 @@ public final class MasterDetailPage {
 
     /** Clicks an item without waiting for it to be shown: a changed one that is being edited asks first. */
     private void clickItem(String title, String item) {
-        list(title).getByRole(AriaRole.GRIDCELL, new Locator.GetByRoleOptions().setName(item).setExact(true)).click();
+        list(title).getByRole(AriaRole.GRIDCELL, new Locator.GetByRoleOptions().setName(listName(item))).click();
     }
 
+    /**
+     * The name of an item in the list, with what may follow it in brackets: a count ("QA (4)") or a state ("(disabled)").
+     * Playwright passes the pattern to JavaScript: no \\Q..\\E of Pattern.quote.
+     */
+    public static java.util.regex.Pattern listName(String name) {
+        return java.util.regex.Pattern.compile("^" + name.replaceAll("[^\\w ]", "\\\\$0") + "( ?\\([^)]*\\))*$");
+    }
+
+    /**
+     * Opens a tab. A panel (side by side with others, or one under the other in a tab like "Available in") may be open
+     * already, or it is in another tab: the tabs are tried one by one.
+     */
     public void openTab(String name) {
+        Locator tabByName = details().getByRole(AriaRole.TAB, new Locator.GetByRoleOptions().setName(name));
+        // a tab, a panel or (panels in the first tab) any tab: wait for it, then see which one
+        tabByName.or(panelTitle(name)).or(details().getByRole(AriaRole.TAB)).first().waitFor();
+        if (panelTitle(name).count() > 0)
+            return;
         Screenshots.step("Tab " + name, () -> {
-            tab(name).click();
-            assertThat(tab(name)).hasAttribute("aria-selected", "true");
+            if (tabByName.count() > 0) {
+                tabByName.click();
+                assertThat(tabByName).hasAttribute("aria-selected", "true");
+            } else {
+                Locator tabs = details().getByRole(AriaRole.TAB);
+                for (int i = 0; i < tabs.count() && panelTitle(name).count() == 0; i++) {
+                    tabs.nth(i).click();
+                    assertThat(tabs.nth(i)).hasAttribute("aria-selected", "true");
+                }
+                assertThat(panelTitle(name)).isVisible();
+            }
         });
     }
 
@@ -187,6 +226,56 @@ public final class MasterDetailPage {
         });
     }
 
+    /** A cell of the list in the open tab: the row (from 0) and the title of the column. */
+    public Locator cell(int row, String column) {
+        String index = details().getByRole(AriaRole.COLUMNHEADER, new Locator.GetByRoleOptions().setName(column).setExact(true))
+                .getAttribute("aria-colindex");
+        return rows().nth(row).locator("[aria-colindex=\"" + index + "\"]");
+    }
+
+    /** Edits a cell of the list in the open tab (a click edits it), types the text and leaves it with Tab. */
+    public void editCell(int row, String column, String text) {
+        Screenshots.step(column + " of row " + (row + 1) + ": " + text, () -> {
+            cell(row, column).click();
+            assertThat(cell(row, column)).hasClass(EDITING);
+            page.keyboard().press("Control+A");
+            page.keyboard().type(text);
+            page.keyboard().press("Tab");
+            assertThat(cell(row, column)).not().hasClass(EDITING);
+        });
+    }
+
+    /** Types into a cell of the list in the open tab and leaves it with Escape: the value isn't taken. */
+    public void typeAndEscape(int row, String column, String text) {
+        Screenshots.step(column + " of row " + (row + 1) + ": " + text + ", Escape", () -> {
+            cell(row, column).click();
+            page.keyboard().press("Control+A");
+            page.keyboard().type(text);
+            page.keyboard().press("Escape");
+            assertThat(cell(row, column)).not().hasClass(EDITING);
+        });
+    }
+
+    /** A checkbox cell of the list in the open tab changes with one click. */
+    public void toggleCell(int row, String column) {
+        Screenshots.step("Toggle " + column + " of row " + (row + 1), () -> cell(row, column).click());
+    }
+
+    /** Chooses an option in a cell of the list in the open tab (its list opens with the click, or with its field). */
+    public void chooseInCell(int row, String column, String option) {
+        Screenshots.step(column + " of row " + (row + 1) + ": " + option, () -> {
+            cell(row, column).click();
+            Locator choice = page.getByRole(AriaRole.OPTION, new Page.GetByRoleOptions().setName(option).setExact(true));
+            if (!page.getByRole(AriaRole.LISTBOX).isVisible())
+                cell(row, column).getByRole(AriaRole.COMBOBOX).click();
+            choice.click();
+            assertThat(page.getByRole(AriaRole.LISTBOX)).isHidden();
+            if (cell(row, column).getAttribute("class").contains("MuiDataGrid-cell--editing"))
+                page.keyboard().press("Tab");
+            assertThat(cell(row, column)).not().hasClass(EDITING);
+        });
+    }
+
     /** Deletes the chosen item, confirming the question in the place of its name. */
     public void delete(String item) {
         Screenshots.step("Delete " + item, () -> {
@@ -216,7 +305,7 @@ public final class MasterDetailPage {
     /** Opens the menu of the right mouse button on an item of the list; gives its items. */
     public List<String> menuOf(String title, String item) {
         return Screenshots.step("Right click " + item, () -> {
-            list(title).getByText(item, new Locator.GetByTextOptions().setExact(true))
+            list(title).getByRole(AriaRole.GRIDCELL, new Locator.GetByRoleOptions().setName(listName(item)))
                     .click(new Locator.ClickOptions().setButton(MouseButton.RIGHT));
             Locator items = page.getByRole(AriaRole.MENUITEM);
             assertThat(items.first()).isVisible();

@@ -100,6 +100,28 @@ class SettingsStructureTest {
         }
 
         @Test
+        @DisplayName("a property with a wrong path is refused, with the path and the property in the message")
+        void a_property_path_is_checked(TestProject project) {
+            for (String path : List.of("login", "$", "$..login", "$.login.", "$.a'b", "$.a/b")) {
+                ApiResponse response = settings.classes().tryCreate(new DataClass().name("user")
+                        .configuration(List.of(field("$.id", "Id", "numeric"),
+                                new ClassField().path(path).title("Login").type("string").uuid("u-login"))));
+
+                verifyAll(v -> v
+                        .that(path + ": status", response.status(), 400)
+                        .check(path + ": message", () -> assertThat(response.<String>path("message"))
+                                .contains("the path '" + path + "' is not valid in the property 'Login'")));
+            }
+            verify("classes: size", settings.classes().list().size(), 0);
+
+            DataClass created = settings.classes().create(new DataClass().name("user").configuration(List.of(
+                    field("$.first name", "First name", "string"), field("$.price(eur)", "Price", "numeric"),
+                    field("$.adres.ulica", "Ulica", "string"), field("$.zażółć", "Polish", "string"))));
+            verify("paths", created.configuration.stream().map(f -> f.path).toList(),
+                    List.of("$.first name", "$.price(eur)", "$.adres.ulica", "$.zażółć"));
+        }
+
+        @Test
         void a_class_name_is_unique(TestProject project) {
             settings.classes().create(new DataClass().name("user"));
 
@@ -252,6 +274,19 @@ class SettingsStructureTest {
             settings.filters().delete(created.id);
             List<Filter> left = settings.filters().list();
             verify("filters: size", left.size(), 0);
+        }
+
+        @Test
+        @DisplayName("a filter property with a wrong path is refused")
+        void a_filter_property_path_is_checked(TestProject project) {
+            ApiResponse response = settings.filters().tryCreate(new Filter().name("broken").configuration(new FilterConfig()
+                    .properties(List.of(property("status", "Status")))
+                    .logic(logic("==", var("$.status"), "NEW"))));
+
+            verifyAll(v -> v
+                    .that("status", response.status(), 400)
+                    .check("message", () -> assertThat(response.<String>path("message"))
+                            .contains("the path 'status' is not valid in the property 'Status'")));
         }
 
         @Test
