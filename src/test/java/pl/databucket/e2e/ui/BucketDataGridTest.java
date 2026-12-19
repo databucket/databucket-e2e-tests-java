@@ -49,6 +49,30 @@ class BucketDataGridTest {
     }
 
     @Test
+    @DisplayName("The address: the active bucket and the open row; a link to a row opens the table with its details")
+    void the_bucket_and_the_open_row_are_in_the_address(TestProject project, Page page) {
+        project.createView(project.createBucket("parcels"), "all parcels", obj("customer", "Customer"));
+        String bucket = "/project/" + project.id() + "/bucket/" + BUCKET;
+        ProjectPage ui = new ProjectPage(page);
+
+        // the rows of a new bucket table are numbered from 1: Bob = 2
+        ui.openAs(project, MEMBER, "/bucket/" + BUCKET + "/data/2");
+        Locator dialog = page.getByRole(AriaRole.DIALOG);
+        verifyAll(v -> v
+                .check("the bucket is the active tab", () -> assertThat(page.getByRole(AriaRole.TAB,
+                        new Page.GetByRoleOptions().setName(BUCKET).setSelected(true))).isVisible())
+                .check("the details of Bob", () -> assertThat(dialog).containsText("Bob"))
+                .check("the address of the row", () -> assertThat(page).hasURL(java.util.regex.Pattern.compile(bucket + "/data/2$"))));
+
+        Screenshots.step("Close the details", () -> page.keyboard().press("Escape"));
+        check("the address of the bucket", () -> assertThat(page).hasURL(java.util.regex.Pattern.compile(bucket + "$")));
+
+        ui.openBucket("parcels");
+        check("the address of the other bucket", () -> assertThat(page).hasURL(
+                java.util.regex.Pattern.compile("/project/" + project.id() + "/bucket/parcels$")));
+    }
+
+    @Test
     void shows_the_rows_inserted_through_the_API(TestProject project, Page page) {
         ProjectPage ui = new ProjectPage(page);
         ui.openAs(project, MEMBER);
