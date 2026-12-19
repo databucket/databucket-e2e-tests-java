@@ -199,6 +199,9 @@ class TasksAndJobsTest {
                     .check("Last run: 2 rows", () -> assertThat(ui.details()).containsText("(2)")));
             verify("numbers left", numbersLeft(project), List.of(3));
 
+            // the message is over the tabs until it hides (7 s, not while the mouse is on it)
+            page.mouse().move(5, 600);
+            assertThat(jobs.message()).isHidden(new com.microsoft.playwright.assertions.LocatorAssertions.IsHiddenOptions().setTimeout(15_000));
             ui.openTab("Executions");
             verifyAll(v -> v
                     .check("one execution", () -> assertThat(ui.row("Removed 2 data row(s)")).hasCount(1))

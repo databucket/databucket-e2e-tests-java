@@ -62,7 +62,7 @@ public final class ManagementUsersPage {
 
     /** The name of the user in the list. */
     public Locator row(String username) {
-        return panel.list(TITLE).getByRole(AriaRole.GRIDCELL, new Locator.GetByRoleOptions().setName(username).setExact(true));
+        return panel.list(TITLE).getByRole(AriaRole.GRIDCELL, new Locator.GetByRoleOptions().setName(MasterDetailPage.listName(username)));
     }
 
     public void choose(String username) {

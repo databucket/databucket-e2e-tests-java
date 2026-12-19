@@ -79,7 +79,15 @@ public final class MasterDetailPage {
 
     /** Clicks an item without waiting for it to be shown: a changed one that is being edited asks first. */
     private void clickItem(String title, String item) {
-        list(title).getByRole(AriaRole.GRIDCELL, new Locator.GetByRoleOptions().setName(item).setExact(true)).click();
+        list(title).getByRole(AriaRole.GRIDCELL, new Locator.GetByRoleOptions().setName(listName(item))).click();
+    }
+
+    /**
+     * The name of an item in the list, with what may follow it in brackets: a count ("QA (4)") or a state ("(disabled)").
+     * Playwright passes the pattern to JavaScript: no \\Q..\\E of Pattern.quote.
+     */
+    public static java.util.regex.Pattern listName(String name) {
+        return java.util.regex.Pattern.compile("^" + name.replaceAll("[^\\w ]", "\\\\$0") + "( ?\\([^)]*\\))*$");
     }
 
     /**
@@ -297,7 +305,7 @@ public final class MasterDetailPage {
     /** Opens the menu of the right mouse button on an item of the list; gives its items. */
     public List<String> menuOf(String title, String item) {
         return Screenshots.step("Right click " + item, () -> {
-            list(title).getByText(item, new Locator.GetByTextOptions().setExact(true))
+            list(title).getByRole(AriaRole.GRIDCELL, new Locator.GetByRoleOptions().setName(listName(item)))
                     .click(new Locator.ClickOptions().setButton(MouseButton.RIGHT));
             Locator items = page.getByRole(AriaRole.MENUITEM);
             assertThat(items.first()).isVisible();

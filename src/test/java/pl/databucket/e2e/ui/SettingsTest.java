@@ -20,6 +20,7 @@ import pl.databucket.e2e.model.Tag;
 import pl.databucket.e2e.pages.MasterDetailPage;
 import pl.databucket.e2e.pages.ProjectPage;
 import pl.databucket.e2e.pages.SettingsPage;
+import pl.databucket.e2e.support.Screenshots;
 import pl.databucket.e2e.support.ApiResponse;
 import pl.databucket.e2e.support.Area;
 import pl.databucket.e2e.support.DatabucketIcons;
@@ -256,6 +257,31 @@ class SettingsTest {
                 .that("configuration", saved.configuration, List.of(
                         Map.of("title", "Status", "path", "$.status", "type", "string"),
                         Map.of("title", "Number", "path", "$.number", "type", "numeric"))));
+    }
+
+    @Test
+    @DisplayName("a property with a wrong path is refused with a message, the row stays edited")
+    void a_property_path_is_checked(TestProject project, Page page) {
+        MasterDetailPage ui = open(project, page, "Classes");
+
+        ui.add("Classes");
+        ui.fill(obj("Name", "order"));
+        ui.openTab("Properties");
+        ui.addRow(obj("Title", "Status", "Path", "status"));
+        Screenshots.step("Save the row", () -> ui.editedRow().getByRole(AriaRole.BUTTON,
+                new Locator.GetByRoleOptions().setName("Save")).click());
+
+        verifyAll(v -> v
+                .check("the message says how a path looks", () -> assertThat(ui.message()).containsText("The path must be like $.a.b"))
+                .check("the row is still edited", () -> assertThat(ui.editedRow()).isVisible()));
+
+        Screenshots.step("Path: $.status", () -> ui.editedRow().getByRole(AriaRole.TEXTBOX,
+                new Locator.GetByRoleOptions().setName("Path").setExact(true)).fill("$.status"));
+        ui.confirmRow();
+        ui.save();
+
+        DataClass saved = settings(project).classes().list().get(0);
+        verify("configuration", saved.configuration, List.of(Map.of("title", "Status", "path", "$.status", "type", "string")));
     }
 
     @Test
