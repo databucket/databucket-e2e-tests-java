@@ -222,8 +222,7 @@ class SettingsTest {
 
         ui.addRow(obj("Value", "NEW", "Text", "New order"));
         verifyAll(v -> v
-                .check("while a row is edited the enum can't be saved", () -> assertThat(ui.saveItem()).isDisabled())
-                .check("nor another tab opened", () -> assertThat(ui.tab("Details")).isDisabled()));
+                .check("while a row is edited the enum can't be saved", () -> assertThat(ui.saveItem()).isDisabled()));
         ui.confirmRow();
         ui.addRow(obj("Value", "PAID", "Text", "Paid"));
         ui.confirmRow();

@@ -53,10 +53,21 @@ public final class MasterDetailPage {
         return details().getByRole(AriaRole.TEXTBOX, new Locator.GetByRoleOptions().setName(name).setExact(true));
     }
 
-    /** A tab by its name; the number after it is a part of its text ("Users (2)"). */
+    /**
+     * A tab by its name; the number after it is a part of its text ("Users (2)"). On a page with the tabs side by side
+     * (Enums, Classes, Teams, Users of the project): the title of the panel.
+     */
     public Locator tab(String name) {
-        return details().getByRole(AriaRole.TAB, new Locator.GetByRoleOptions().setName(name));
+        return details().getByRole(AriaRole.TAB, new Locator.GetByRoleOptions().setName(name))
+                .or(panelTitle(name));
     }
+
+    private Locator panelTitle(String name) {
+        // the title of a panel: "Items (4)"; the name of the item over the panels is a heading too
+        return details().locator("h3").filter(new Locator.FilterOptions()
+                .setHasText(java.util.regex.Pattern.compile("^" + name.replaceAll("[^\\w ]", "\\\\$0") + "( \\(\\d+\\))?$", java.util.regex.Pattern.CASE_INSENSITIVE)));
+    }
+
 
     public Locator question() {
         return page.getByRole(AriaRole.DIALOG);
@@ -71,10 +82,28 @@ public final class MasterDetailPage {
         list(title).getByRole(AriaRole.GRIDCELL, new Locator.GetByRoleOptions().setName(item).setExact(true)).click();
     }
 
+    /**
+     * Opens a tab. A panel (side by side with others, or one under the other in a tab like "Available in") may be open
+     * already, or it is in another tab: the tabs are tried one by one.
+     */
     public void openTab(String name) {
+        Locator tabByName = details().getByRole(AriaRole.TAB, new Locator.GetByRoleOptions().setName(name));
+        // a tab, a panel or (panels in the first tab) any tab: wait for it, then see which one
+        tabByName.or(panelTitle(name)).or(details().getByRole(AriaRole.TAB)).first().waitFor();
+        if (panelTitle(name).count() > 0)
+            return;
         Screenshots.step("Tab " + name, () -> {
-            tab(name).click();
-            assertThat(tab(name)).hasAttribute("aria-selected", "true");
+            if (tabByName.count() > 0) {
+                tabByName.click();
+                assertThat(tabByName).hasAttribute("aria-selected", "true");
+            } else {
+                Locator tabs = details().getByRole(AriaRole.TAB);
+                for (int i = 0; i < tabs.count() && panelTitle(name).count() == 0; i++) {
+                    tabs.nth(i).click();
+                    assertThat(tabs.nth(i)).hasAttribute("aria-selected", "true");
+                }
+                assertThat(panelTitle(name)).isVisible();
+            }
         });
     }
 
