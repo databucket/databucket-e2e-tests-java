@@ -470,6 +470,19 @@ class SettingsTest {
     }
 
     @Test
+    @DisplayName("Open data of a bucket: its table in the data")
+    void opens_the_data_of_a_bucket(TestProject project, Page page) {
+        MasterDetailPage ui = open(project, page, "Buckets");
+        ui.choose("Buckets", BUCKET);
+        Screenshots.step("Open data", () -> ui.details().getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Open data")).click());
+        verifyAll(v -> v
+                .check("the address of the bucket", () -> assertThat(page).hasURL(java.util.regex.Pattern.compile(
+                        "/project/" + project.id() + "/bucket/" + BUCKET + "$")))
+                .check("its tab is active", () -> assertThat(page.getByRole(AriaRole.TAB,
+                        new Page.GetByRoleOptions().setName(BUCKET).setSelected(true))).isVisible()));
+    }
+
+    @Test
     @DisplayName("Duplicate of a bucket: a new bucket with its settings, named -copy, without the data")
     void duplicates_a_bucket(TestProject project, Page page) {
         Group group = settings(project).groups().create(new Group().name("Online shop").shortName("SHOP").bucketsIds(Set.of(bucketId)));
