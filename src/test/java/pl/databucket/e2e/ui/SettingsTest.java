@@ -452,6 +452,24 @@ class SettingsTest {
     }
 
     @Test
+    @DisplayName("The chosen item is in the address: a link opens it, choosing another changes it, a gone id shows the first")
+    void the_chosen_item_is_in_the_address(TestProject project, Page page) {
+        long other = project.createBucket("invoices");
+        String buckets = "/project/" + project.id() + "/settings/buckets/";
+        new ProjectPage(page).openAs(project, ADMIN, "/settings/buckets/" + bucketId);
+        new SettingsPage(page).waitUntilLoaded("Buckets");
+        MasterDetailPage ui = new MasterDetailPage(page);
+        check("the bucket of the link is shown", () -> assertThat(ui.details().locator("h6").first()).hasText(BUCKET));
+
+        ui.choose("Buckets", "invoices");
+        check("the address has the chosen bucket", () -> assertThat(page).hasURL(java.util.regex.Pattern.compile(buckets + other + "$")));
+
+        Screenshots.step("Open a bucket that is gone", () -> page.navigate(buckets + 999999999));
+        check("the first bucket instead", () -> assertThat(page).hasURL(java.util.regex.Pattern.compile(buckets + other + "$")));
+        check("its name is shown", () -> assertThat(ui.details().locator("h6").first()).hasText("invoices"));
+    }
+
+    @Test
     @DisplayName("Duplicate of a bucket: a new bucket with its settings, named -copy, without the data")
     void duplicates_a_bucket(TestProject project, Page page) {
         Group group = settings(project).groups().create(new Group().name("Online shop").shortName("SHOP").bucketsIds(Set.of(bucketId)));
