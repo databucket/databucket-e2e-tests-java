@@ -60,6 +60,44 @@ class BucketInfoTest {
     }
 
     @Test
+    @DisplayName("Bucket info of a member: the names without links to Settings")
+    void a_member_sees_the_names_without_links(TestProject project, Page page) {
+        project.createView(project.createBucket("parcels"), "all parcels", Map.of("customer", "Customer"));
+        openBucket(project, page, "parcels");
+        Locator dialog = open(page);
+        check("no links", () -> assertThat(dialog.getByRole(AriaRole.LINK)).hasCount(0));
+    }
+
+    @Test
+    @DisplayName("An admin goes from Bucket info to the bucket, its class and the view in Settings")
+    void the_names_link_to_settings_for_an_admin(TestProject project, Page page) {
+        Api admin = project.quietly(ADMIN);
+        long classId = admin.post("/api/classes", call().body(obj("name", "parcel", "configuration", arr(
+                obj("uuid", "p-1", "title", "Customer", "path", "$.customer", "type", "string")))).expect(201)).<Number>path("id").longValue();
+        long bucketId = admin.post("/api/buckets", call().body(obj("name", "parcels", "icon", DatabucketIcons.outlinedJson(),
+                "history", false, "protectedData", false, "roleId", Role.AGENT.id, "classId", classId)).expect(201)).<Number>path("id").longValue();
+        project.createView(bucketId, "all parcels", Map.of("customer", "Customer"));
+        String settings = "/project/" + project.id() + "/settings/";
+
+        ProjectPage ui = new ProjectPage(page);
+        ui.openAs(project, ADMIN);
+        ui.openBucket("parcels");
+        Locator adminDialog = open(page);
+        verifyAll(v -> v
+                .check("the bucket", () -> assertThat(adminDialog.getByRole(AriaRole.LINK, new Locator.GetByRoleOptions().setName("parcels").setExact(true)))
+                        .hasAttribute("href", java.util.regex.Pattern.compile(settings + "buckets/" + bucketId + "$")))
+                .check("the class", () -> assertThat(adminDialog.getByRole(AriaRole.LINK, new Locator.GetByRoleOptions().setName("parcel").setExact(true)))
+                        .hasAttribute("href", java.util.regex.Pattern.compile(settings + "classes/" + classId + "$")))
+                .check("the view", () -> assertThat(adminDialog.getByRole(AriaRole.LINK, new Locator.GetByRoleOptions().setName("all parcels").setExact(true)))
+                        .hasAttribute("href", java.util.regex.Pattern.compile(settings + "views/\\d+$"))));
+
+        Screenshots.step("Click the class", () -> adminDialog.getByRole(AriaRole.LINK, new Locator.GetByRoleOptions().setName("parcel").setExact(true)).click());
+        verifyAll(v -> v
+                .check("Settings > Classes > parcel", () -> assertThat(page).hasURL(java.util.regex.Pattern.compile(settings + "classes/" + classId + "$")))
+                .check("the class is shown", () -> assertThat(page.locator("h6").filter(new Locator.FilterOptions().setHasText("parcel")).first()).isVisible()));
+    }
+
+    @Test
     void shows_the_bucket_its_tags_and_the_properties_of_its_class(TestProject project, Page page) {
         Api admin = project.quietly(ADMIN);
         long enumId = admin.post("/api/enums", call().body(obj("name", "status", "iconsEnabled", false, "items",
