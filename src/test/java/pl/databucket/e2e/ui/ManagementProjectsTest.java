@@ -46,8 +46,8 @@ class ManagementProjectsTest {
         new ManagementUsersPage(page).openAsSuper(project);
         MasterDetailPage panel = new MasterDetailPage(page);
         Screenshots.step("Tab Projects of Management", () -> {
-            // not the tab of the chosen user with its projects
-            page.getByRole(AriaRole.TAB, new Page.GetByRoleOptions().setName("Projects").setExact(true)).click();
+            // the page in the side panel, not the projects of the chosen user
+            page.locator("nav[aria-label='Management'] a[aria-label='Projects']").click();
             assertThat(panel.list("Projects")).isVisible();
             // the chosen project: Details and Users side by side, no tabs
             assertThat(panel.details().locator("h3").first()).isVisible();
