@@ -63,8 +63,8 @@ public final class MasterDetailPage {
     }
 
     private Locator panelTitle(String name) {
-        // the title of a panel: "Items (4)"; the name of the item over the panels is a heading too
-        return details().locator("h3").filter(new Locator.FilterOptions()
+        // the title of a panel: "Items (4)", h4 in a combined one (Available in); the name of the item over the panels is a heading too
+        return details().locator("h3, h4").filter(new Locator.FilterOptions()
                 .setHasText(java.util.regex.Pattern.compile("^" + name.replaceAll("[^\\w ]", "\\\\$0") + "( \\(\\d+\\))?$", java.util.regex.Pattern.CASE_INSENSITIVE)));
     }
 

@@ -2,9 +2,11 @@ package pl.databucket.e2e.ui;
 
 import com.microsoft.playwright.Page;
 import org.junit.jupiter.api.BeforeEach;
+import com.microsoft.playwright.Locator;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import pl.databucket.e2e.support.Screenshots;
 import pl.databucket.e2e.client.BucketApi;
 import pl.databucket.e2e.client.Search;
 import pl.databucket.e2e.model.ColumnProperty;
@@ -183,6 +185,40 @@ class TasksAndJobsTest {
             check("the tab says one rule", () -> assertThat(ui.tab("Rules")).hasText("Rules (1)"));
             verify("rules", project.as(ADMIN).get("/api/task-schedules", call().expect(200)).<List<Object>>path("rules"),
                     List.of(List.of(List.of("id", "<", 100))));
+        }
+
+        @Test
+        @DisplayName("a date set in the builder goes to JSON and back to the builder")
+        void a_date_of_the_builder_goes_back_from_json(TestProject project, Page page) {
+            job(project, "clean orders", null);
+            MasterDetailPage ui = open(project, page);
+
+            ui.edit();
+            ui.openTab("Rules");
+            ui.click("JSON");
+            ui.field("Rules as JSON").fill("[[\"createdAt\", \"<\", \"2026-12-18T23:05:00.000Z\"]]");
+            ui.click("Builder");
+            Locator date = ui.details().locator(".rule--value input").first();
+            // a date set in the builder is a Date of the picker, not the text of the JSON
+            Screenshots.step("Change the minutes of the date", () -> {
+                date.click();
+                page.keyboard().press("End");
+                page.keyboard().type("30");
+            });
+            ui.click("JSON");
+            check("JSON has the changed date", () -> assertThat(ui.field("Rules as JSON")).not().hasValue(
+                    java.util.regex.Pattern.compile("23:05:00")));
+            ui.click("Builder");
+
+            verifyAll(v -> v
+                    .check("the builder shows the rule", () -> assertThat(ui.details().locator(".rule")).hasCount(1))
+                    .check("no note that the builder can't show it", () -> assertThat(ui.details())
+                            .not().containsText("can't be shown in the builder")));
+            ui.save();
+            Object right = project.as(ADMIN).get("/api/task-schedules", call().expect(200))
+                    .<List<List<List<Object>>>>path("rules").get(0).get(0).get(2);
+            check("saved as ISO text", () -> org.assertj.core.api.Assertions.assertThat(right).asString()
+                    .matches("\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:00\\.000Z"));
         }
 
         @Test

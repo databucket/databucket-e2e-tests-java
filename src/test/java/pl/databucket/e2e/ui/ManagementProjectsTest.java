@@ -49,7 +49,8 @@ class ManagementProjectsTest {
             // not the tab of the chosen user with its projects
             page.getByRole(AriaRole.TAB, new Page.GetByRoleOptions().setName("Projects").setExact(true)).click();
             assertThat(panel.list("Projects")).isVisible();
-            assertThat(panel.details().getByRole(AriaRole.TAB).first()).isVisible();
+            // the chosen project: Details and Users side by side, no tabs
+            assertThat(panel.details().locator("h3").first()).isVisible();
         });
         return panel;
     }

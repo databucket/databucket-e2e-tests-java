@@ -418,6 +418,78 @@ class SettingsTest {
     }
 
     @Test
+    @DisplayName("a task that reserves data: the same controls without editing, greyed out")
+    void adds_a_task_that_reserves_data(TestProject project, Page page) {
+        MasterDetailPage ui = open(project, page, "Tasks");
+
+        ui.add("Tasks");
+        ui.fill(obj("Name", "take three"));
+        ui.openTab("Action");
+        ui.details().getByRole(AriaRole.RADIO, new Locator.GetByRoleOptions().setName("Reserve data")).check();
+        Screenshots.step("Number of data rows: 3", () -> ui.details().getByRole(AriaRole.SPINBUTTON,
+                new Locator.GetByRoleOptions().setName("Number of data rows")).fill("3"));
+        ui.details().getByRole(AriaRole.CHECKBOX, new Locator.GetByRoleOptions().setName("Random data rows")).check();
+        ui.save();
+
+        Locator remove = ui.details().getByRole(AriaRole.RADIO, new Locator.GetByRoleOptions().setName("Remove data"));
+        verifyAll(v -> v
+                .check("Reserve data still chosen", () -> assertThat(ui.details().getByRole(AriaRole.RADIO,
+                        new Locator.GetByRoleOptions().setName("Reserve data"))).isChecked())
+                .check("the owner: the user who runs it", () -> assertThat(ui.details()).containsText("The user who runs the task"))
+                .check("the controls are greyed out", () -> assertThat(remove).isDisabled())
+                .check("the number too", () -> assertThat(ui.details().getByRole(AriaRole.SPINBUTTON,
+                        new Locator.GetByRoleOptions().setName("Number of data rows"))).isDisabled()));
+        Screenshots.step("Click Remove data without editing", () -> remove.click(new Locator.ClickOptions().setForce(true)));
+        check("still Reserve data", () -> assertThat(remove).not().isChecked());
+
+        Map<?, ?> actions = (Map<?, ?>) project.as(ADMIN).get("/api/tasks", call().expect(200))
+                .<List<Map<String, Object>>>path("configuration").get(0).get("actions");
+        verifyAll(v -> v
+                .that("type", actions.get("type"), "reserve")
+                .that("number", actions.get("number"), 3)
+                .that("random", actions.get("random"), true)
+                .that("username: who runs it", actions.get("username"), null));
+    }
+
+    @Test
+    @DisplayName("Duplicate of a bucket: a new bucket with its settings, named -copy, without the data")
+    void duplicates_a_bucket(TestProject project, Page page) {
+        Group group = settings(project).groups().create(new Group().name("Online shop").shortName("SHOP").bucketsIds(Set.of(bucketId)));
+        MasterDetailPage ui = open(project, page, "Buckets");
+
+        ui.choose("Buckets", BUCKET);
+        ui.list("Buckets").getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Duplicate")).click();
+        check("the copy is in the list", () -> assertThat(ui.list("Buckets").getByRole(AriaRole.GRIDCELL,
+                new Locator.GetByRoleOptions().setName(MasterDetailPage.listName(BUCKET + "-copy")))).isVisible());
+
+        Bucket original = settings(project).buckets().list().stream().filter(b -> b.name.equals(BUCKET)).findFirst().orElseThrow();
+        Bucket copy = settings(project).buckets().list().stream().filter(b -> b.name.equals(BUCKET + "-copy")).findFirst().orElseThrow();
+        verifyAll(v -> v
+                .that("class", copy.classId, original.classId)
+                .that("groups", copy.groupsIds, Set.of(group.id))
+                .that("history", copy.history, original.history)
+                .that("no data", project.as(ADMIN).post("/api/bucket/" + copy.name + "/get", call().body(obj()).expect(200))
+                        .<List<Object>>path("data").size(), 0));
+    }
+
+    @Test
+    @DisplayName("Duplicate of a group: the same short name and buckets, the name with copy")
+    void duplicates_a_group(TestProject project, Page page) {
+        settings(project).groups().create(new Group().name("Online shop").shortName("SHOP").bucketsIds(Set.of(bucketId)));
+        MasterDetailPage ui = open(project, page, "Groups");
+
+        ui.choose("Groups", "Online shop");
+        ui.list("Groups").getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Duplicate")).click();
+        check("the copy is in the list", () -> assertThat(ui.list("Groups").getByRole(AriaRole.GRIDCELL,
+                new Locator.GetByRoleOptions().setName(MasterDetailPage.listName("Online shop copy")))).isVisible());
+
+        Group copy = settings(project).groups().list().stream().filter(g -> "Online shop copy".equals(g.name)).findFirst().orElseThrow();
+        verifyAll(v -> v
+                .that("shortName", copy.shortName, "SHOP")
+                .that("bucketsIds", copy.bucketsIds, Set.of(bucketId)));
+    }
+
+    @Test
     void shows_the_icons_of_the_project_and_deletes_one(TestProject project, Page page) {
         MasterDetailPage ui = open(project, page, "Icons");
         verifyAll(v -> v
