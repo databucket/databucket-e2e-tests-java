@@ -482,6 +482,58 @@ class SettingsTest {
                         new Page.GetByRoleOptions().setName(BUCKET).setSelected(true))).isVisible()));
     }
 
+    // the view shown in these buckets only
+    private static void viewInBuckets(TestProject project, long viewId, List<Long> bucketsIds) {
+        Map<String, Object> view = project.quietly(ADMIN).get("/api/views", call().expect(200)).<List<Map<String, Object>>>path("")
+                .stream().filter(item -> ((Number) item.get("id")).longValue() == viewId).findFirst().orElseThrow();
+        view.put("bucketsIds", bucketsIds);
+        project.quietly(ADMIN).put("/api/views", call().body(view).expect(200));
+    }
+
+    @Test
+    @DisplayName("Open data of a view in one bucket: the table of the bucket with the view")
+    void opens_the_data_of_a_view_in_one_bucket(TestProject project, Page page) {
+        // not the first view of the bucket by name: the table would show all orders by itself
+        project.createView(bucketId, "to ship", obj("number", "Number"));
+        MasterDetailPage ui = open(project, page, "Views");
+        ui.choose("Views", "to ship");
+        Screenshots.step("Open data", () -> ui.details().getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Open data")).click());
+        verifyAll(v -> v
+                .check("the address of the bucket", () -> assertThat(page).hasURL(java.util.regex.Pattern.compile(
+                        "/project/" + project.id() + "/bucket/" + BUCKET + "$")))
+                .check("the view to ship", () -> assertThat(page.getByRole(AriaRole.MAIN).locator("button[aria-haspopup=menu]")
+                        .filter(new Locator.FilterOptions().setHasText("to ship"))).isVisible()));
+    }
+
+    @Test
+    @DisplayName("Open data of a view in more buckets: a menu of the buckets; none: a note")
+    void opens_the_data_of_a_view_in_a_chosen_bucket(TestProject project, Page page) {
+        long parcels = project.createBucket("parcels");
+        viewInBuckets(project, project.createView(bucketId, "shipping", obj("number", "Number")), List.of(bucketId, parcels));
+        viewInBuckets(project, project.createView(bucketId, "nowhere", obj("number", "Number")), List.of());
+        MasterDetailPage ui = open(project, page, "Views");
+
+        ui.choose("Views", "nowhere");
+        Screenshots.step("Open data of a view without buckets", () -> {
+            ui.details().getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Open data")).click();
+            assertThat(page.getByRole(AriaRole.MENUITEM)).hasText(new String[]{"Not shown in any bucket: choose buckets or classes"});
+            page.keyboard().press("Escape");
+        });
+
+        ui.choose("Views", "shipping");
+        Screenshots.step("Open data: the buckets of the view", () -> {
+            ui.details().getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Open data")).click();
+            assertThat(page.getByRole(AriaRole.MENUITEM)).hasText(new String[]{BUCKET, "parcels"});
+            Screenshots.screenshot("buckets of the view");
+        });
+        Screenshots.step("Choose parcels", () -> page.getByRole(AriaRole.MENUITEM, new Page.GetByRoleOptions().setName("parcels")).click());
+        verifyAll(v -> v
+                .check("the address of parcels", () -> assertThat(page).hasURL(java.util.regex.Pattern.compile(
+                        "/project/" + project.id() + "/bucket/parcels$")))
+                .check("the view shipping", () -> assertThat(page.getByRole(AriaRole.MAIN).locator("button[aria-haspopup=menu]")
+                        .filter(new Locator.FilterOptions().setHasText("shipping"))).isVisible()));
+    }
+
     @Test
     @DisplayName("Duplicate of a bucket: a new bucket with its settings, named -copy, without the data")
     void duplicates_a_bucket(TestProject project, Page page) {
