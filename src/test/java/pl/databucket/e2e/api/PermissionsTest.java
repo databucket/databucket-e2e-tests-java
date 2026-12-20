@@ -78,6 +78,13 @@ class PermissionsTest {
         return new LinkedHashMap<>(admin(project).post(path, call().body(body).expect(201)).as(Map.class));
     }
 
+    // the API tokens of the member (Settings > Users > API tokens)
+    private static String tokensPath(TestProject project) {
+        long memberId = admin(project).settings().users().list().stream()
+                .filter(u -> u.username.equals(project.user(MEMBER).username())).findFirst().orElseThrow().id;
+        return "/api/users/" + memberId + "/api-tokens";
+    }
+
     private static Object id(Map<String, Object> item) {
         return item.get("id");
     }
@@ -171,6 +178,12 @@ class PermissionsTest {
                         call().body(obj("username", p.user(MEMBER).username(), "teamsIds", arr())))),
                 new Endpoint("POST /api/users/change-project", WEB,
                         (p, api) -> api.post("/api/users/change-project", call().body(obj("projectId", p.id())))),
+                new Endpoint("GET /api/users/api-tokens/config", ADMIN_ONLY, (p, api) -> api.get("/api/users/api-tokens/config")),
+                new Endpoint("GET /api/users/{id}/api-tokens", ADMIN_ONLY, (p, api) -> api.get(tokensPath(p))),
+                new Endpoint("POST /api/users/{id}/api-tokens", ADMIN_ONLY,
+                        (p, api) -> api.post(tokensPath(p), call().body(obj("name", unique("token"), "days", 30)))),
+                new Endpoint("DELETE /api/users/{id}/api-tokens/{tokenId}", ADMIN_ONLY,
+                        (p, api) -> api.delete(tokensPath(p) + "/" + id(created(p, tokensPath(p), obj("name", unique("token"), "days", 30))))),
                 new Endpoint("GET /api/roles", WEB, (p, api) -> api.get("/api/roles")),
                 new Endpoint("GET /api/session/access-tree", WEB, (p, api) -> api.get("/api/session/access-tree")),
                 new Endpoint("GET /api/session/projects", WEB, (p, api) -> api.get("/api/session/projects")),
