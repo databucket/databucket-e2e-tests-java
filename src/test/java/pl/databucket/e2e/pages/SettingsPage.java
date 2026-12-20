@@ -2,7 +2,6 @@ package pl.databucket.e2e.pages;
 
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
-import com.microsoft.playwright.options.AriaRole;
 import com.microsoft.playwright.options.LoadState;
 import pl.databucket.e2e.support.Screenshots;
 
@@ -17,8 +16,9 @@ public final class SettingsPage {
         this.page = page;
     }
 
+    /** The link of a page of Settings in the side panel. */
     public Locator tab(String tab) {
-        return page.getByRole(AriaRole.TAB, new Page.GetByRoleOptions().setName(tab).setExact(true)).first();
+        return page.locator("nav[aria-label='Settings'] a[aria-label='" + tab + "']");
     }
 
     /** Clicks the tab; with unsaved changes the page asks first. */
@@ -28,7 +28,7 @@ public final class SettingsPage {
 
     /** Waits until the tab is shown and the lists it reads (e.g. Groups: groups, buckets, users, teams) are loaded. */
     public void waitUntilLoaded(String tab) {
-        assertThat(tab(tab)).hasAttribute("aria-selected", "true");
+        assertThat(tab(tab)).hasAttribute("aria-current", "page");
         page.waitForLoadState(LoadState.NETWORKIDLE);
     }
 }

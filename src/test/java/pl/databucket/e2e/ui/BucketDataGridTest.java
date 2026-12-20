@@ -49,6 +49,32 @@ class BucketDataGridTest {
     }
 
     @Test
+    @DisplayName("The address: the active bucket and the open row; a link to a row opens the table with its details")
+    void the_bucket_and_the_open_row_are_in_the_address(TestProject project, Page page) {
+        project.createView(project.createBucket("parcels"), "all parcels", obj("customer", "Customer"));
+        String bucket = "/project/" + project.id() + "/bucket/" + BUCKET;
+        ProjectPage ui = new ProjectPage(page);
+
+        // the rows of a new bucket table are numbered from 1: Bob = 2
+        ui.openAs(project, MEMBER, "/bucket/" + BUCKET + "/data/2");
+        Locator dialog = page.getByRole(AriaRole.DIALOG);
+        verifyAll(v -> v
+                .check("the details of Bob", () -> assertThat(dialog).containsText("Bob"))
+                .check("the address of the row", () -> assertThat(page).hasURL(java.util.regex.Pattern.compile(bucket + "/data/2$"))));
+
+        Screenshots.step("Close the details", () -> page.keyboard().press("Escape"));
+        // after the dialog: while it is open, the page behind it is hidden from the roles (aria-hidden)
+        verifyAll(v -> v
+                .check("the bucket is the active tab", () -> assertThat(page.getByRole(AriaRole.TAB,
+                        new Page.GetByRoleOptions().setName(BUCKET).setSelected(true))).isVisible())
+                .check("the address of the bucket", () -> assertThat(page).hasURL(java.util.regex.Pattern.compile(bucket + "$"))));
+
+        ui.openBucket("parcels");
+        check("the address of the other bucket", () -> assertThat(page).hasURL(
+                java.util.regex.Pattern.compile("/project/" + project.id() + "/bucket/parcels$")));
+    }
+
+    @Test
     void shows_the_rows_inserted_through_the_API(TestProject project, Page page) {
         ProjectPage ui = new ProjectPage(page);
         ui.openAs(project, MEMBER);
@@ -131,6 +157,41 @@ class BucketDataGridTest {
                         .locator("xpath=../../..")).hasCSS("height", "52px"))
                 .check("its column", () -> assertThat(page.getByRole(AriaRole.COLUMNHEADER, new Page.GetByRoleOptions()
                         .setName("Status"))).isVisible()));
+    }
+
+    @Test
+    @DisplayName("An admin goes from the menu of the views to the view in Settings, also with one view")
+    void an_admin_edits_the_view_from_its_menu(TestProject project, Page page) {
+        long viewId = project.quietly(ADMIN).get("/api/views", call().expect(200)).<List<Map<String, Object>>>path("")
+                .stream().filter(item -> "all orders".equals(item.get("name"))).findFirst()
+                .map(item -> ((Number) item.get("id")).longValue()).orElseThrow();
+        String settings = "/project/" + project.id() + "/settings/";
+        ProjectPage ui = new ProjectPage(page);
+        ui.openAs(project, ADMIN);
+        ui.openBucket(BUCKET);
+
+        Screenshots.step("Open the menu of the only view", () -> {
+            // away from the bucket in the side panel: its name in a tooltip would cover the button
+            ui.row("Alice").hover();
+            ui.main().locator("button[aria-haspopup=menu]").filter(new Locator.FilterOptions().setHasText("all orders")).click();
+            assertThat(page.getByRole(AriaRole.MENUITEM)).hasText(new String[]{"all orders", "Edit view"});
+            Screenshots.screenshot("menu of an admin");
+        });
+        Screenshots.step("Click Edit view", () -> page.getByRole(AriaRole.MENUITEM, new Page.GetByRoleOptions().setName("Edit view")).click());
+        verifyAll(v -> v
+                .check("Settings > Views > all orders", () -> assertThat(page).hasURL(java.util.regex.Pattern.compile(settings + "views/" + viewId + "$")))
+                .check("the view is shown", () -> assertThat(page.locator("h6").filter(new Locator.FilterOptions().setHasText("all orders")).first()).isVisible()));
+    }
+
+    @Test
+    @DisplayName("A member with one view sees its name without a menu")
+    void a_member_has_no_menu_of_one_view(TestProject project, Page page) {
+        ProjectPage ui = new ProjectPage(page);
+        ui.openAs(project, MEMBER);
+        ui.openBucket(BUCKET);
+        verifyAll(v -> v
+                .check("the name", () -> assertThat(ui.main().getByText("all orders", new Locator.GetByTextOptions().setExact(true))).isVisible())
+                .check("no menu", () -> assertThat(ui.main().locator("button[aria-haspopup=menu]").filter(new Locator.FilterOptions().setHasText("all orders"))).hasCount(0)));
     }
 
     @Test

@@ -214,13 +214,11 @@ class ManagementUsersTest {
         panel.add("Users");
         panel.fill(Map.of("Name", "unsaved"));
 
-        Screenshots.step("Go to Projects", () -> page.getByRole(AriaRole.TAB,
-                new Page.GetByRoleOptions().setName("Projects").setExact(true)).click());
+        Screenshots.step("Go to Projects", () -> page.locator("nav[aria-label='Management'] a[aria-label='Projects']").click());
         panel.answer("Keep editing");
         assertThat(panel.field("Name")).hasValue("unsaved");
 
-        Screenshots.step("Go to Projects", () -> page.getByRole(AriaRole.TAB,
-                new Page.GetByRoleOptions().setName("Projects").setExact(true)).click());
+        Screenshots.step("Go to Projects", () -> page.locator("nav[aria-label='Management'] a[aria-label='Projects']").click());
         panel.answer("Discard");
         assertThat(panel.list("Projects")).isVisible();
     }
