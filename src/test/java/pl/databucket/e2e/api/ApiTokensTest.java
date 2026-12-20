@@ -73,6 +73,9 @@ class ApiTokensTest {
 
         Api agent = new Api("agent").withToken(token);
         verify("status of a data call with the token", agent.bucket("orders", Login.class).tryFind(Search.all()).status(), 200);
+        ApiResponse buckets0 = agent.get("/api/buckets");
+        verify("header Databucket-Token-Expires: when the token expires (the clients warn before)",
+                Instant.parse(buckets0.headers().get("databucket-token-expires")), expiresAt);
         McpServerTest.ToolResult buckets = McpServerTest.callTool(agent, "list_buckets", obj());
         verifyAll(v -> v
                 .that("MCP list_buckets: no error", buckets.isError(), false)
