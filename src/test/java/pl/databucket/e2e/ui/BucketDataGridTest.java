@@ -67,7 +67,10 @@ class BucketDataGridTest {
         verifyAll(v -> v
                 .check("the bucket is the active tab", () -> assertThat(page.getByRole(AriaRole.TAB,
                         new Page.GetByRoleOptions().setName(BUCKET).setSelected(true))).isVisible())
-                .check("the address of the bucket", () -> assertThat(page).hasURL(java.util.regex.Pattern.compile(bucket + "$"))));
+                .check("the address of the bucket", () -> assertThat(page).hasURL(java.util.regex.Pattern.compile(bucket + "$")))
+                .check("only Bob in the table", () -> assertThat(ui.row("Alice")).isHidden())
+                .check("the chip of the row", () -> assertThat(page.locator(".MuiChip-root")
+                        .filter(new Locator.FilterOptions().setHasText("Row 2"))).isVisible()));
 
         ui.openBucket("parcels");
         check("the address of the other bucket", () -> assertThat(page).hasURL(

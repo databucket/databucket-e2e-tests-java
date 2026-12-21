@@ -41,12 +41,17 @@ class QuickSearchTest {
         project.createView(ordersId, "to ship", obj("status", "Status"));
         project.createView(project.createBucket("parcels"), "all parcels", obj("customer", "Customer"));
         orderRow = addRow(project, "orders", "Anna");
+        addRow(project, "orders", "Carl");
         parcelRow = addRow(project, "parcels", "Bruno");
     }
 
     private static long addRow(TestProject project, String bucket, String customer) {
         return project.quietly(ROBOT).post("/api/bucket/" + bucket, call().body(obj("properties", obj("customer", customer))).expect(201))
                 .<Number>path("id").longValue();
+    }
+
+    private static Locator rowChip(Page page, long id) {
+        return page.locator(".MuiChip-root").filter(new Locator.FilterOptions().setHasText("Row " + id));
     }
 
     private static Locator details(Page page) {
@@ -160,7 +165,14 @@ class QuickSearchTest {
                 .check("the details of the row", () -> assertThat(details(page)).isVisible())
                 .check("the address of the row", () -> assertThat(page).hasURL(Pattern.compile(base + "/bucket/orders/data/" + orderRow + "$"))));
         Screenshots.step("Close the details", () -> page.keyboard().press("Escape"));
-        assertThat(details(page)).isHidden();
+        verifyAll(v -> v
+                .check("only the row in the table", () -> assertThat(ui.row("Carl")).isHidden())
+                .check("the row", () -> assertThat(ui.row("Anna")).isVisible())
+                .check("its chip", () -> assertThat(rowChip(page, orderRow)).isVisible()));
+        Screenshots.step("Remove the chip", () -> rowChip(page, orderRow).locator(".MuiChip-deleteIcon").click());
+        verifyAll(v -> v
+                .check("all rows again", () -> assertThat(ui.row("Carl")).isVisible())
+                .check("no chip", () -> assertThat(rowChip(page, orderRow)).isHidden()));
 
         Screenshots.step("Press Ctrl+K", () -> page.keyboard().press("Control+k"));
         search(page, "parc " + parcelRow);
