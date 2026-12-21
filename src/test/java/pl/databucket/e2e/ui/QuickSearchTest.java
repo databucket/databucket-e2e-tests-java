@@ -6,13 +6,17 @@ import com.microsoft.playwright.options.AriaRole;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import pl.databucket.e2e.model.ManagedUser;
+import pl.databucket.e2e.pages.ManagementUsersPage;
 import pl.databucket.e2e.pages.ProjectPage;
 import pl.databucket.e2e.pages.SettingsPage;
 import pl.databucket.e2e.support.Area;
+import pl.databucket.e2e.support.Role;
 import pl.databucket.e2e.support.Screenshots;
 import pl.databucket.e2e.support.TestProject;
 import pl.databucket.e2e.support.UiSuite;
 
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
@@ -216,6 +220,7 @@ class QuickSearchTest {
 
         Screenshots.step("Press Ctrl+K", () -> page.keyboard().press("Control+k"));
         search(page, member);
+        check("not the users of Management (super only)", () -> assertThat(option(page, "Management › Users")).hasCount(0));
         Screenshots.step("Choose the member", () -> options(page).filter(new Locator.FilterOptions().setHasText("Settings › Users")).first().click());
         check("Settings > Users > the member", () -> assertThat(page).hasURL(Pattern.compile(base + "/settings/users/\\d+$")));
     }
@@ -243,5 +248,30 @@ class QuickSearchTest {
         search(page, "vault " + ownRow);
         check("the own row", () -> assertThat(options(page).first()).containsText("vault › " + ownRow + "customer: Anna"));
         check("nothing of the others in the page", () -> assertThat(dialog(page)).not().containsText("Bruno"));
+    }
+
+    @Test
+    @DisplayName("A super admin finds the users of Management by a part of the name or the email, not the deleted ones")
+    void a_super_admin_finds_users_of_management(TestProject project, Page page) {
+        String name = "e2e-qs-" + Long.toString(System.currentTimeMillis(), 36);
+        ManagedUser user = project.management().users().create(new ManagedUser().username(name + "-on").email(name + "@mail.test")
+                .enabled(true).rolesIds(Set.of((short) Role.MEMBER.id)).projectsIds(Set.of((int) project.id())));
+        ManagedUser gone = project.management().users().create(new ManagedUser().username(name + "-gone").enabled(true)
+                .rolesIds(Set.of((short) Role.MEMBER.id)).projectsIds(Set.of((int) project.id())));
+        project.management().users().delete(gone.id);
+        new ManagementUsersPage(page).openAsSuper(project);
+
+        Screenshots.step("Press Ctrl+K", () -> page.keyboard().press("Control+k"));
+        search(page, name);
+        verifyAll(v -> v
+                .check("the user, with the email", () -> assertThat(option(page, name + "-on", "Management › Users", name + "@mail.test")).hasCount(1))
+                .check("not the deleted user", () -> assertThat(option(page, name + "-gone")).hasCount(0)));
+        search(page, name + "@mail");
+        check("by the email", () -> assertThat(option(page, name + "-on", "Management › Users")).hasCount(1));
+        Screenshots.step("Enter", () -> page.keyboard().press("Enter"));
+        verifyAll(v -> v
+                .check("Management > Users > the user", () -> assertThat(page).hasURL(Pattern.compile("/management/users/" + user.id + "$")))
+                .check("the user is chosen", () -> assertThat(page.getByRole(AriaRole.HEADING,
+                        new Page.GetByRoleOptions().setName(name + "-on"))).isVisible()));
     }
 }
