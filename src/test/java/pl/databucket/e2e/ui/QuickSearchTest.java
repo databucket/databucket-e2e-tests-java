@@ -219,4 +219,29 @@ class QuickSearchTest {
         Screenshots.step("Choose the member", () -> options(page).filter(new Locator.FilterOptions().setHasText("Settings › Users")).first().click());
         check("Settings > Users > the member", () -> assertThat(page).hasURL(Pattern.compile(base + "/settings/users/\\d+$")));
     }
+
+    @Test
+    @DisplayName("Protected data: a member finds only the rows reserved by them, other rows as if they weren't there")
+    void a_member_finds_only_own_rows_of_protected_data(TestProject project, Page page) {
+        long vaultId = project.createBucket("vault", true, true);
+        project.createView(vaultId, "all secrets", obj("customer", "Customer"));
+        long othersRow = project.quietly(ROBOT).post("/api/bucket/vault", call().body(obj("reserved", true,
+                "properties", obj("customer", "Bruno"))).expect(201)).<Number>path("id").longValue();
+        long freeRow = project.quietly(ROBOT).post("/api/bucket/vault", call().body(obj("reserved", false,
+                "properties", obj("customer", "Free"))).expect(201)).<Number>path("id").longValue();
+        long ownRow = project.quietly(MEMBER).post("/api/bucket/vault", call().body(obj("reserved", true,
+                "properties", obj("customer", "Anna"))).expect(201)).<Number>path("id").longValue();
+        ProjectPage ui = new ProjectPage(page);
+        ui.openAs(project, MEMBER);
+        ui.openBucket("vault");
+
+        Screenshots.step("Press Ctrl+K", () -> page.keyboard().press("Control+k"));
+        search(page, "vault " + othersRow);
+        check("not the row reserved by another user", () -> assertThat(dialog(page)).containsText("Nothing found."));
+        search(page, String.valueOf(freeRow));
+        check("not a free row", () -> assertThat(dialog(page)).containsText("Nothing found."));
+        search(page, "vault " + ownRow);
+        check("the own row", () -> assertThat(options(page).first()).containsText("vault › " + ownRow + "customer: Anna"));
+        check("nothing of the others in the page", () -> assertThat(dialog(page)).not().containsText("Bruno"));
+    }
 }
