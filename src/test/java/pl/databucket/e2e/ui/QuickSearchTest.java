@@ -21,6 +21,7 @@ import static pl.databucket.e2e.support.Json.arr;
 import static pl.databucket.e2e.support.Json.obj;
 import static pl.databucket.e2e.support.UserKey.ADMIN;
 import static pl.databucket.e2e.support.UserKey.MEMBER;
+import static pl.databucket.e2e.support.UserKey.ROBOT;
 import static pl.databucket.e2e.support.Verify.check;
 import static pl.databucket.e2e.support.Verify.verifyAll;
 
@@ -30,6 +31,8 @@ import static pl.databucket.e2e.support.Verify.verifyAll;
 class QuickSearchTest {
 
     private long ordersId;
+    private long orderRow;
+    private long parcelRow;
 
     @BeforeEach
     void buckets(TestProject project) {
@@ -37,6 +40,17 @@ class QuickSearchTest {
         project.createView(ordersId, "all orders", obj("customer", "Customer"));
         project.createView(ordersId, "to ship", obj("status", "Status"));
         project.createView(project.createBucket("parcels"), "all parcels", obj("customer", "Customer"));
+        orderRow = addRow(project, "orders", "Anna");
+        parcelRow = addRow(project, "parcels", "Bruno");
+    }
+
+    private static long addRow(TestProject project, String bucket, String customer) {
+        return project.quietly(ROBOT).post("/api/bucket/" + bucket, call().body(obj("properties", obj("customer", customer))).expect(201))
+                .<Number>path("id").longValue();
+    }
+
+    private static Locator details(Page page) {
+        return page.getByRole(AriaRole.DIALOG).filter(new Locator.FilterOptions().setHasText("Data details"));
     }
 
     private static Locator dialog(Page page) {
@@ -45,6 +59,13 @@ class QuickSearchTest {
 
     private static Locator options(Page page) {
         return dialog(page).getByRole(AriaRole.OPTION);
+    }
+
+    private static Locator option(Page page, String... texts) {
+        Locator found = options(page);
+        for (String text : texts)
+            found = found.filter(new Locator.FilterOptions().setHasText(text));
+        return found;
     }
 
     private static void search(Page page, String text) {
@@ -117,5 +138,73 @@ class QuickSearchTest {
                 .check("the address of orders", () -> assertThat(page).hasURL(Pattern.compile(base + "/bucket/orders$")))
                 .check("orders is the active tab", () -> assertThat(page.getByRole(AriaRole.TAB,
                         new Page.GetByRoleOptions().setName("orders").setSelected(true))).isVisible()));
+    }
+
+    @Test
+    @DisplayName("A row by its id: in the buckets last opened, or \"bucket id\" in another bucket; Enter opens its details")
+    void opens_a_row_by_its_id(TestProject project, Page page) {
+        ProjectPage ui = new ProjectPage(page);
+        ui.openAs(project, MEMBER);
+        ui.openBucket("orders");
+        String base = "/project/" + project.id();
+
+        Screenshots.step("Press Ctrl+K", () -> page.keyboard().press("Control+k"));
+        search(page, String.valueOf(orderRow));
+        verifyAll(v -> v
+                .check("the row of orders first, with its properties", () -> assertThat(options(page).first())
+                        .containsText("orders › " + orderRow + "customer: Anna"))
+                .check("not the row of parcels (not opened)", () -> assertThat(options(page)
+                        .filter(new Locator.FilterOptions().setHasText("parcels › "))).hasCount(0)));
+        Screenshots.step("Enter", () -> page.keyboard().press("Enter"));
+        verifyAll(v -> v
+                .check("the details of the row", () -> assertThat(details(page)).isVisible())
+                .check("the address of the row", () -> assertThat(page).hasURL(Pattern.compile(base + "/bucket/orders/data/" + orderRow + "$"))));
+        Screenshots.step("Close the details", () -> page.keyboard().press("Escape"));
+        assertThat(details(page)).isHidden();
+
+        Screenshots.step("Press Ctrl+K", () -> page.keyboard().press("Control+k"));
+        search(page, "parc " + parcelRow);
+        // Enter at once: the row is opened once it is read
+        Screenshots.step("Enter", () -> page.keyboard().press("Enter"));
+        verifyAll(v -> v
+                .check("the details of the row", () -> assertThat(details(page)).containsText("Bruno"))
+                .check("the address of the row", () -> assertThat(page).hasURL(Pattern.compile(base + "/bucket/parcels/data/" + parcelRow + "$"))));
+        Screenshots.step("Close the details", () -> page.keyboard().press("Escape"));
+        // the tabs are hidden from the accessibility tree while the dialog is open
+        check("parcels is the active tab", () -> assertThat(page.getByRole(AriaRole.TAB,
+                new Page.GetByRoleOptions().setName("parcels").setSelected(true))).isVisible());
+
+        Screenshots.step("Press Ctrl+K", () -> page.keyboard().press("Control+k"));
+        search(page, "orders 987654");
+        check("no row of an id that isn't there", () -> assertThat(dialog(page)).containsText("Nothing found."));
+    }
+
+    @Test
+    @DisplayName("An admin finds users, teams and jobs of Settings by name")
+    void an_admin_finds_users_teams_and_jobs(TestProject project, Page page) {
+        project.quietly(ADMIN).post("/api/teams", call().body(obj("name", "night shift")).expect(201));
+        long taskId = project.quietly(ADMIN).post("/api/tasks", call().body(obj("name", "ship it", "bucketsIds", arr(ordersId),
+                "configuration", obj("properties", arr(), "actions", obj("type", "modify", "setReserved", true, "reserved", false))))
+                .expect(201)).<Number>path("id").longValue();
+        long jobId = project.quietly(ADMIN).post("/api/task-schedules", call().body(obj("name", "nightly shipping",
+                "taskId", taskId, "bucketId", ordersId, "cron", "", "keyword", "ship", "timeZone", "UTC", "enabled", true,
+                "rules", arr(arr("id", ">", 0)))).expect(201)).<Number>path("id").longValue();
+        String member = project.user(MEMBER).username();
+        String base = "/project/" + project.id();
+        new ProjectPage(page).openAs(project, ADMIN, "/settings/views");
+        new SettingsPage(page).waitUntilLoaded("Views");
+
+        Screenshots.step("Press Ctrl+K", () -> page.keyboard().press("Control+k"));
+        search(page, "night");
+        verifyAll(v -> v
+                .check("the team", () -> assertThat(option(page, "night shift", "Settings › Teams")).hasCount(1))
+                .check("the job", () -> assertThat(option(page, "nightly shipping", "Settings › Jobs")).hasCount(1)));
+        Screenshots.step("Choose the job", () -> options(page).filter(new Locator.FilterOptions().setHasText("Settings › Jobs")).click());
+        check("Settings > Jobs > nightly shipping", () -> assertThat(page).hasURL(Pattern.compile(base + "/settings/jobs/" + jobId + "$")));
+
+        Screenshots.step("Press Ctrl+K", () -> page.keyboard().press("Control+k"));
+        search(page, member);
+        Screenshots.step("Choose the member", () -> options(page).filter(new Locator.FilterOptions().setHasText("Settings › Users")).first().click());
+        check("Settings > Users > the member", () -> assertThat(page).hasURL(Pattern.compile(base + "/settings/users/\\d+$")));
     }
 }
