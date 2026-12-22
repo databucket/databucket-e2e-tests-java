@@ -71,7 +71,9 @@ class ApiTokensUiTest {
 
         Screenshots.step("Revoke the token", () -> {
             ui.button("Revoke Claude Code").click();
-            dialog.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Revoke").setExact(true)).click();
+            // under the open dialog the table is hidden from getByRole, so "no such row" holds before the server has answered
+            page.waitForResponse(response -> response.request().method().equals("DELETE") && response.url().contains("/api-tokens/"),
+                    dialog.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Revoke").setExact(true))::click);
             assertThat(ui.row("Claude Code")).hasCount(0);
         });
 
