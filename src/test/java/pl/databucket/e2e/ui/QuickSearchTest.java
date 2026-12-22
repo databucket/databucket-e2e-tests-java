@@ -274,4 +274,143 @@ class QuickSearchTest {
                 .check("the user is chosen", () -> assertThat(page.getByRole(AriaRole.HEADING,
                         new Page.GetByRoleOptions().setName(name + "-on"))).isVisible()));
     }
+
+    private static void area(Page page, String name) {
+        Screenshots.step("Choose " + name, () -> tab(page, name).click());
+    }
+
+    private static Locator tab(Page page, String name) {
+        return dialog(page).getByRole(AriaRole.TAB, new Locator.GetByRoleOptions().setName(name).setExact(true));
+    }
+
+    @Test
+    @DisplayName("A text in the data of all buckets: asked for in All, its rows by bucket in Data; a bucket opens with the text in its search, a row its details")
+    void finds_a_text_in_the_data_of_all_buckets(TestProject project, Page page) {
+        addRow(project, "orders", "Zuzanna Nowak");
+        addRow(project, "orders", "Jan Nowak");
+        long nowakParcel = addRow(project, "parcels", "Ewa NOWAK");
+        String base = "/project/" + project.id();
+        ProjectPage ui = new ProjectPage(page);
+        ui.openAs(project, MEMBER);
+        ui.openBucket("parcels");
+
+        Screenshots.step("Press Ctrl+K", () -> page.keyboard().press("Control+k"));
+        search(page, "nowak");
+        verifyAll(v -> v
+                .check("nothing by name", () -> assertThat(dialog(page)).containsText("Nothing found."))
+                .check("only the offer to search the data", () -> assertThat(options(page)).hasCount(1)));
+        Screenshots.step("Enter", () -> page.keyboard().press("Enter"));
+        verifyAll(v -> v
+                .check("Data is chosen", () -> assertThat(tab(page, "Data")).hasAttribute("aria-selected", "true"))
+                .check("two rows of orders", () -> assertThat(option(page, "orders", "2 rows")).hasCount(1))
+                .check("one row of parcels", () -> assertThat(option(page, "parcels", "1 row")).hasCount(1))
+                .check("the row with its property", () -> assertThat(option(page, "parcels › " + nowakParcel, "customer: Ewa NOWAK")).hasCount(1))
+                .check("the buckets and their rows, no others", () -> assertThat(options(page)).hasCount(5)));
+
+        Screenshots.step("Choose orders", () -> option(page, "orders", "2 rows").click());
+        verifyAll(v -> v
+                .check("the address of orders", () -> assertThat(page).hasURL(Pattern.compile(base + "/bucket/orders$")))
+                .check("the text in the search of the table", () -> assertThat(ui.main().getByRole(AriaRole.TEXTBOX,
+                        new Locator.GetByRoleOptions().setName("Search").setExact(true))).hasValue("nowak"))
+                .check("the first row", () -> assertThat(ui.row("Zuzanna Nowak")).isVisible())
+                .check("the second row", () -> assertThat(ui.row("Jan Nowak")).isVisible())
+                .check("not the others", () -> assertThat(ui.row("Carl")).isHidden()));
+
+        // the open bucket takes another text
+        Screenshots.step("Press Ctrl+K", () -> page.keyboard().press("Control+k"));
+        area(page, "Data");
+        search(page, "zuzanna");
+        Screenshots.step("Choose orders", () -> option(page, "orders", "1 row").click());
+        verifyAll(v -> v
+                .check("the new text in the search of the table", () -> assertThat(ui.main().getByRole(AriaRole.TEXTBOX,
+                        new Locator.GetByRoleOptions().setName("Search").setExact(true))).hasValue("zuzanna"))
+                .check("its row", () -> assertThat(ui.row("Zuzanna Nowak")).isVisible())
+                .check("not the other one", () -> assertThat(ui.row("Jan Nowak")).isHidden()));
+
+        Screenshots.step("Press Ctrl+K", () -> page.keyboard().press("Control+k"));
+        area(page, "Data");
+        search(page, "ewa nowak");
+        Screenshots.step("Choose the row", () -> option(page, "parcels › " + nowakParcel).click());
+        verifyAll(v -> v
+                .check("the details of the row", () -> assertThat(details(page)).containsText("Ewa NOWAK"))
+                .check("the address of the row", () -> assertThat(page).hasURL(Pattern.compile(base + "/bucket/parcels/data/" + nowakParcel + "$"))));
+    }
+
+    @Test
+    @DisplayName("Protected data: a text is found only in the own rows of a member, in all rows of an admin")
+    void a_text_is_found_only_in_own_rows_of_protected_data(TestProject project, Page page) {
+        project.createView(project.createBucket("vault", true, true), "all secrets", obj("customer", "Customer"));
+        project.quietly(ROBOT).post("/api/bucket/vault", call().body(obj("reserved", true, "properties", obj("customer", "Kowalska Ola"))).expect(201));
+        project.quietly(ROBOT).post("/api/bucket/vault", call().body(obj("reserved", false, "properties", obj("customer", "Kowalska Iza"))).expect(201));
+        project.quietly(MEMBER).post("/api/bucket/vault", call().body(obj("reserved", true, "properties", obj("customer", "Kowalska Ela"))).expect(201));
+        ProjectPage ui = new ProjectPage(page);
+        ui.openAs(project, MEMBER);
+        ui.openBucket("orders");
+
+        Screenshots.step("Press Ctrl+K", () -> page.keyboard().press("Control+k"));
+        area(page, "Data");
+        search(page, "kowalska");
+        verifyAll(v -> v
+                .check("one row of vault", () -> assertThat(option(page, "vault", "1 row")).hasCount(1))
+                .check("the own row", () -> assertThat(option(page, "vault ›", "Kowalska Ela")).hasCount(1))
+                .check("not the row of another user", () -> assertThat(dialog(page)).not().containsText("Kowalska Ola"))
+                .check("not the free row", () -> assertThat(dialog(page)).not().containsText("Kowalska Iza")));
+        int all = project.quietly(ADMIN).post("/api/session/search-data", call().body(obj("text", "kowalska")).expect(200)).path("found[0].count");
+        check("an admin finds all three rows", () -> org.junit.jupiter.api.Assertions.assertEquals(3, all));
+    }
+
+    @Test
+    @DisplayName("The areas of a member: All and Data")
+    void the_areas_of_a_member(TestProject project, Page page) {
+        ProjectPage ui = new ProjectPage(page);
+        ui.openAs(project, MEMBER);
+        ui.openBucket("orders");
+        Screenshots.step("Press Ctrl+K", () -> page.keyboard().press("Control+k"));
+        check("a member: All and Data", () -> assertThat(dialog(page).getByRole(AriaRole.TAB)).hasText(new String[]{"All", "Data"}));
+    }
+
+    @Test
+    @DisplayName("The areas of a super admin: also Management, with its pages, projects and users")
+    void the_areas_of_a_super_admin(TestProject project, Page page) {
+        new ManagementUsersPage(page).openAsSuper(project);
+        Screenshots.step("Press Ctrl+K", () -> page.keyboard().press("Control+k"));
+        area(page, "Management");
+        check("nothing typed: its pages", () -> assertThat(option(page, "Management › Projects")).hasCount(1));
+        String member = project.user(MEMBER).username();
+        search(page, member);
+        verifyAll(v -> v
+                .check("the user", () -> assertThat(option(page, member, "Management › Users")).hasCount(1))
+                .check("no offer to search the data", () -> assertThat(dialog(page)).not().containsText("Search the data")));
+    }
+
+    @Test
+    @DisplayName("The areas of an admin: also Settings; Tab goes to the next one, each shows only its items")
+    void the_areas_narrow_the_search(TestProject project, Page page) {
+        project.quietly(ADMIN).post("/api/classes", call().body(obj("name", "orders class", "configuration", arr())).expect(201));
+        new ProjectPage(page).openAs(project, ADMIN, "/settings/views");
+        new SettingsPage(page).waitUntilLoaded("Views");
+        Screenshots.step("Press Ctrl+K", () -> page.keyboard().press("Control+k"));
+        search(page, "orders");
+        verifyAll(v -> v
+                .check("an admin: Settings too", () -> assertThat(dialog(page).getByRole(AriaRole.TAB)).hasText(new String[]{"All", "Data", "Settings"}))
+                .check("All: the bucket", () -> assertThat(option(page, "orders").first()).isVisible())
+                .check("All: the class", () -> assertThat(option(page, "orders class", "Settings › Classes")).hasCount(1)));
+        Screenshots.step("Tab, Tab", () -> {
+            page.keyboard().press("Tab");
+            page.keyboard().press("Tab");
+        });
+        verifyAll(v -> v
+                .check("Settings is chosen", () -> assertThat(tab(page, "Settings")).hasAttribute("aria-selected", "true"))
+                .check("the class", () -> assertThat(option(page, "orders class", "Settings › Classes")).hasCount(1))
+                .check("no views of buckets", () -> assertThat(option(page, "orders › all orders")).hasCount(0))
+                .check("the text is still typed in", () -> assertThat(dialog(page).getByRole(AriaRole.COMBOBOX)).isFocused()));
+        Screenshots.step("Shift+Tab", () -> page.keyboard().press("Shift+Tab"));
+        verifyAll(v -> v
+                .check("Data is chosen", () -> assertThat(tab(page, "Data")).hasAttribute("aria-selected", "true"))
+                .check("no class", () -> assertThat(option(page, "orders class")).hasCount(0))
+                .check("the view of the bucket", () -> assertThat(option(page, "orders › all orders")).hasCount(1)));
+        area(page, "Settings");
+        search(page, "");
+        check("nothing typed in Settings: its pages", () -> assertThat(option(page, "Settings › Classes")).hasCount(1));
+    }
 }
