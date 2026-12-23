@@ -28,7 +28,7 @@ Then, in this repository (Gradle downloads everything, Chromium included):
 | Option | |
 |---|---|
 | `-Ptype=api` / `-Ptype=www` | only the API or only the WWW (GUI) tests, and their report; both by default |
-| `-Pthreads=8` | threads running the tests (half of the processors by default) |
+| `-Pthreads=8` | threads running the tests (by default half of the processors, at most 4 for the GUI tests) |
 | `-PbaseUrl=http://localhost:8080` or `BASE_URL=...` | another Databucket |
 | `-PsuperUser=... -PsuperPassword=...` or `SUPER_USER`, `SUPER_PASSWORD` | its SUPER admin |
 | `-Pheaded=true` | see the browser |
