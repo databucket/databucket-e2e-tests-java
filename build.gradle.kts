@@ -45,9 +45,11 @@ val selectedTypes = if (testType == null) listOf("api", "www") else listOf(testT
 fun allureResults(type: String): File = layout.buildDirectory.dir("allure-results/$type").get().asFile
 fun allureReportDir(type: String): File = layout.buildDirectory.dir("allure-report/$type").get().asFile
 
-// Threads running the tests: -Pthreads=8; half of the processors by default (as Playwright's workers)
-val threads = providers.gradleProperty("threads")
-    .orElse(maxOf(2, Runtime.getRuntime().availableProcessors() / 2).toString())
+// Threads running the tests: -Pthreads=8; by default half of the processors (as Playwright's workers), for the GUI tests at
+// most 4: their browsers take the processor from a Databucket on the same computer, which then answers for seconds
+val halfOfProcessors = maxOf(2, Runtime.getRuntime().availableProcessors() / 2)
+fun threadsOf(type: String): String = providers.gradleProperty("threads").orNull
+    ?: (if (type == "www") minOf(4, halfOfProcessors) else halfOfProcessors).toString()
 
 // Databucket under test: -PbaseUrl=... -PsuperUser=... -PsuperPassword=... or the environment variables
 // BASE_URL, SUPER_USER, SUPER_PASSWORD; the docker compose of databucket-server (super / super) by default
@@ -68,7 +70,6 @@ tasks.withType<Test>().configureEach {
     // the default 512 MB ran out once in a full run (the results with their attachments are kept until written)
     maxHeapSize = "1g"
     dependsOn(installBrowsers)
-    systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism", threads.get())
     settings.forEach { name -> providers.gradleProperty(name).orNull?.let { systemProperty("databucket.$name", it) } }
     // browsers are installed by installBrowsers, Playwright must not download all of them on its own
     environment("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD", "1")
@@ -98,6 +99,8 @@ fun Test.usesTestPatternsOfTest() {
 fun Test.ofType(type: String) {
     useJUnitPlatform { includeTags(type) }
     val results = allureResults(type)
+    val threads = threadsOf(type)
+    systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism", threads)
     systemProperty("allure.results.directory", results.absolutePath)
     doFirst {
         // every run starts a new report
@@ -105,7 +108,7 @@ fun Test.ofType(type: String) {
         results.mkdirs()
         val baseUrl = providers.gradleProperty("baseUrl").orNull ?: System.getenv("BASE_URL") ?: "http://databucket.localhost"
         results.resolve("environment.properties")
-            .writeText("Databucket\\ URL=$baseUrl\nTests=${typeNames[type]}\nThreads=${threads.get()}\n")
+            .writeText("Databucket\\ URL=$baseUrl\nTests=${typeNames[type]}\nThreads=$threads\n")
     }
 }
 
