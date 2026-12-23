@@ -158,6 +158,55 @@ class SettingsTest {
                 .that("icon.svg", customers.icon.svg, DatabucketIcons.FILLED));
     }
 
+    @Test
+    @DisplayName("The icon and its color: Escape and Cancel leave them, Save takes them")
+    void chooses_the_color_of_an_icon(TestProject project, Page page) {
+        MasterDetailPage ui = open(project, page, "Buckets");
+        ui.edit();
+        Locator dialog = page.getByRole(AriaRole.DIALOG);
+        Screenshots.step("Escape", () -> {
+            page.getByLabel("Change icon").click();
+            iconButton(dialog, "home").click();
+            page.keyboard().press("Escape");
+            assertThat(dialog).isHidden();
+        });
+        Screenshots.step("Cancel; then the first icon is still chosen", () -> {
+            page.getByLabel("Change icon").click();
+            assertThat(iconButton(dialog, "home")).hasAttribute("aria-pressed", "false");
+            iconButton(dialog, "home").click();
+            iconButton(dialog, "Cancel").click();
+            assertThat(dialog).isHidden();
+        });
+        Screenshots.step("home, red, then another color", () -> {
+            page.getByLabel("Change icon").click();
+            assertThat(iconButton(dialog, "home")).hasAttribute("aria-pressed", "false");
+            iconButton(dialog, "home").click();
+            iconButton(dialog, "Red").click();
+            assertThat(dialog.getByLabel("Icon preview in light mode").locator(".material-icons")).hasCSS("color", "rgb(229, 57, 53)");
+            Screenshots.screenshot("red");
+            iconButton(dialog, "Other color").click();
+            Screenshots.screenshot("the picker");
+            page.keyboard().press("Escape");
+            dialog.getByLabel("Color code").fill("#12345");
+            assertThat(iconButton(dialog, "Save")).isDisabled();
+            dialog.getByLabel("Color code").blur();
+            assertThat(dialog.getByLabel("Color code")).hasValue("#e53935");
+            dialog.getByLabel("Color code").fill("#123456");
+            Screenshots.screenshot("another color");
+            iconButton(dialog, "Save").click();
+            assertThat(dialog).isHidden();
+        });
+        ui.save();
+        Bucket saved = bucket(project, BUCKET);
+        verifyAll(v -> v
+                .that("icon.name", saved.icon.name, "home")
+                .that("icon.color", saved.icon.color, "#123456"));
+    }
+
+    private static Locator iconButton(Locator dialog, String name) {
+        return dialog.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName(name).setExact(true));
+    }
+
     private static Bucket bucket(TestProject project, String name) {
         return settings(project).buckets().list().stream().filter(bucket -> bucket.name.equals(name)).findFirst().orElseThrow();
     }
@@ -210,6 +259,21 @@ class SettingsTest {
 
         check("the bucket is gone", () -> assertThat(ui.list("Buckets")).not().containsText(BUCKET));
         verify("buckets", settings(project).buckets().list().size(), 0);
+    }
+
+    @Test
+    void chooses_the_icon_of_an_enum_item(TestProject project, Page page) {
+        MasterDetailPage ui = open(project, page, "Enums");
+        ui.add("Enums");
+        ui.fill(obj("Name", "places"));
+        ui.checkField("Icons enabled");
+        ui.addRow(obj("Value", "h", "Text", "Home"));
+        ui.chooseIcon("home");
+        Screenshots.screenshot("the edited row");
+        ui.confirmRow();
+        ui.save();
+
+        verify("the icon", settings(project).enums().list().get(0).items.get(0).icon.name, "home");
     }
 
     @Test
@@ -584,6 +648,31 @@ class SettingsTest {
 
         verify("icons", settings(project).icons().list().stream().map((Svg icon) -> icon.name).toList(),
                 List.of(DatabucketIcons.OUTLINED_NAME));
+    }
+
+    @Test
+    @DisplayName("The icon is previewed in both themes and in the bar, the same in each theme")
+    void previews_an_icon_in_both_themes(TestProject project, Page page) {
+        MasterDetailPage ui = open(project, page, "Icons");
+        ui.choose("Icons", DatabucketIcons.OUTLINED_NAME);
+        previews(ui, "light theme");
+        Screenshots.step("Dark mode", () -> {
+            page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("User profile")).click();
+            page.getByRole(AriaRole.MENUITEM, new Page.GetByRoleOptions().setName("Dark mode")).click();
+            page.keyboard().press("Escape");
+        });
+        previews(ui, "dark theme");
+    }
+
+    private static void previews(MasterDetailPage ui, String theme) {
+        verifyAll(v -> v
+                .check(theme + ": light list", () -> assertThat(preview(ui, "in light mode")).hasCSS("color", "rgb(78, 78, 78)"))
+                .check(theme + ": dark list", () -> assertThat(preview(ui, "in dark mode")).hasCSS("color", "rgb(214, 215, 210)"))
+                .check(theme + ": bar", () -> assertThat(preview(ui, "in the bar")).hasCSS("color", "rgb(214, 215, 210)")));
+    }
+
+    private static Locator preview(MasterDetailPage ui, String where) {
+        return ui.details().getByRole(AriaRole.IMG, new Locator.GetByRoleOptions().setName("Icon preview " + where).setExact(true)).locator("svg");
     }
 
     @Test
