@@ -116,6 +116,8 @@ class ManagementProjectsTest {
         Locator cell = list.getByRole(AriaRole.GRIDCELL, new Locator.GetByRoleOptions().setName(MasterDetailPage.listName(project.name())));
 
         assertThat(cell).isVisible();
+        // filtered already: the row has moved to its place
+        assertThat(list.getByRole(AriaRole.GRIDCELL)).hasCount(1);
         // now: with a menu open the rest of the page is hidden from the roles
         var place = cell.boundingBox();
         Screenshots.step("Right click the project", () -> {
